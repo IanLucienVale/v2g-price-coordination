@@ -98,3 +98,37 @@ class PriceCoordinatedMPC(MPC):
         sol = solve_day(evs, prices, upper, lower, site.cfg.lam, taper=True, ceil=False)
         x = sol["x"]
         return {evs[i].port: x[j] / DT_H for j, (i, tt) in enumerate(sol["var"]) if tt == t}
+
+
+class ArrivalOracleMPC(PriceCoordinatedMPC):
+    """Diagnostic only (anticipative): price-coordinated MPC that also knows every future
+    arrival of the day (time, energy, departure, request). PV is still forecast.
+    Gap(non-oracle) - Gap(oracle) = the loss attributable to not foreseeing arrivals."""
+
+    def __init__(self, mu0: float = 0.0, kappa: float = 0.0):
+        super().__init__(mu0=mu0, kappa=kappa)
+        self.name = f"arroracle_m{mu0:g}_k{kappa:g}"
+        self._future = None
+
+    def reset(self, site):
+        super().reset(site)
+        from .lp import ev_params_for_day
+        self._future = ev_params_for_day(site)
+
+    def __call__(self, obs, site):
+        t = obs["t"]
+        mu0, kappa = self.fixed
+        evs = [self._params(site, e["port"], t) for e in obs["evs"]]
+        n_now = len(evs)
+        evs += [e for e in self._future if e.a > t]
+        if not evs:
+            return {}
+        exo = site.exo
+        upper = site.cfg.P_kw - exo["load"] + exo["pv_forecast"]
+        lower = -site.cfg.P_kw - exo["load"] + exo["pv_forecast"]
+        upper[t], lower[t] = obs["upper_now"], obs["lower_now"]
+        k = np.arange(len(site.prices)) - t
+        prices = site.prices + np.where(k >= 1, mu0 + kappa * k * DT_H, 0.0)
+        sol = solve_day(evs, prices, upper, lower, site.cfg.lam, taper=True, ceil=False)
+        x = sol["x"]
+        return {evs[i].port: x[j] / DT_H for j, (i, tt) in enumerate(sol["var"]) if tt == t and i < n_now}
