@@ -159,3 +159,28 @@ Six settings x (48 validation + 150 test days); 0 policy-days above the bound; 0
 - **Knowing future arrivals barely matters once a premium is set:** base gap 7.69 (constant) vs 7.31 (arrival oracle, same kappa). Without a premium, arrival foresight is worth about 445 EUR/day (537 -> 92). **The premium is effectively a substitute for foreseeing arrivals.**
 - With arrivals known, the premium costs about 3 EUR/day (sigma0 oracle 2.77 -> 6.00): it is an insurance cost.
 - **Conclusion:** with a centralised MPC that knows the site limit, one scalar premium leaves at most about 3 EUR/day for any smarter price. RL cannot show a meaningful gain in this architecture. The headroom for learned prices must come from an architecture where the price itself has to do the coordinating (decentralised EV response without the site rows), not from harder exogenous conditions.
+
+## Pivot: decentralised price coordination (user approved "1+3 -> 按你的建议")
+
+**Setting:** each connected EV re-optimises only its own charging against p_t + mu_t (mu = coordinator surcharge, not a cash flow) with its own departure penalty; it knows nothing of the site limit. The site curtails excess proportionally. `src/v2g/decentral.py`.
+
+**Modelling fix: convex EV response.** With linear EV costs, responses to a common price are all-or-nothing. EVs are indifferent at the dual prices and herd, including mass discharge when the congestion price is high. Even clairvoyant duals lost about 1,500 EUR on a crunch day. Fix: a private battery-wear cost with marginal cost rising to DELTA = 0.05 EUR/kWh at full power (4 linear segments), standard in the decentralised-charging literature (strictly convex costs). Check: with delta = 0 the per-EV LP equals single-EV `solve_day` in objective on 425 cases (max diff 1e-11; x differs only by ties).
+
+**Screen** (`scripts/screen_decentral.py`; sigma = 1, P = 50; same 48 validation / 150 test days; 0 overload). Gap to the bound, EUR/day (test):
+
+| price rule (tuned on validation) | gap | median | curtailed kWh/day |
+|---|---|---|---|
+| selfish (mu = 0) | 894.8 | 32.2 | 88.9 |
+| clairvoyant duals (anticipative) | 324.1 | 2.5 | 15.1 |
+| delay premium, kappa = 0.2 | 106.9 | 4.3 | 74.2 |
+| dual-price MPC + premium, kappa = 0.1 | 124.4 | 3.7 | 12.2 |
+| (reference) centralised MPC + premium | 7.7 | | |
+| per-day best of all fixed non-anticipative rules (hindsight) | 36.8 | | |
+
+- The price of decentralisation with the best fixed rule is about 100-117 EUR/day, against 3 EUR/day of headroom in the centralised architecture.
+- 97% of the dual-rule gap comes from the worst 10 days; 3 days (2023-01-03, 01-06, 11-21) are bad for the centralised MPC too (143-176) and cost the decentralised rules about 5,000 each.
+- Per-day kappa within one family gains little (dual: 2.35 [1.95, 2.80]; delay: 9.18 [3.46, 16.2]).
+- Switching between rules per day (hindsight) gains about 87 EUR/day, so state-dependent pricing has real room here.
+- Selected baseline for RL: dual-price MPC + premium, kappa = 0.1 (validation -38.5).
+
+**RL (decentral):** actions (kappa_t, beta_t): delay premium and a scale on the forecast LP's congestion duals (`LearnedDualPrice`). The init (kappa about 0.035, beta = 1) is close to the dual + premium rule. Training seed 0 started (250 iterations x 32 episodes; checkpoint = validation best; test = 150 days).
