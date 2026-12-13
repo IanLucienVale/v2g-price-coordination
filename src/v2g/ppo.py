@@ -142,17 +142,21 @@ class PPO:
         LP = torch.as_tensor(np.concatenate(LP), dtype=torch.float32)
         ADV = torch.as_tensor(np.concatenate(ADV), dtype=torch.float32)
         RET = torch.as_tensor(np.concatenate(RET), dtype=torch.float32)
+        assert torch.isfinite(O).all() and torch.isfinite(ADV).all(), "non-finite observations or advantages"
+        # normalise advantages over the whole batch (a per-minibatch std is NaN for a 1-sample minibatch)
+        ADV = (ADV - ADV.mean()) / (ADV.std(unbiased=False) + 1e-8)
         n = len(O)
         stats = dict(pi_loss=0.0, v_loss=0.0, entropy=0.0, approx_kl=0.0, clipfrac=0.0, k=0)
         for _ in range(c.epochs):
             perm = torch.randperm(n)
             for s in range(0, n, c.minibatch):
                 idx = perm[s:s + c.minibatch]
+                if len(idx) < 8 and n >= 8:  # fold a tiny tail into nothing rather than take a noisy step
+                    continue
                 d = self.net.dist(O[idx])
                 lp = d.log_prob(U[idx]).sum(-1)
                 ratio = (lp - LP[idx]).exp()
                 a = ADV[idx]
-                a = (a - a.mean()) / (a.std() + 1e-8)
                 pi_loss = -torch.min(ratio * a, ratio.clamp(1 - c.clip, 1 + c.clip) * a).mean()
                 v_loss = ((self.net.v(O[idx]).squeeze(-1) - RET[idx]) ** 2).mean()
                 ent = d.entropy().sum(-1).mean()

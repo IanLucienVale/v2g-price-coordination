@@ -125,3 +125,10 @@ Shortfall kWh/day: MPC 2.86 -> 8.30; robust 0.77 -> 1.06; AFAP 0.71 -> 1.74; cla
 **PPO sanity (Pendulum-v1, 150 iterations x 2,000 steps)**: final mean return over the last 10 iterations: -213, -205, -175 for seeds 0, 1, 2 (pass threshold -400; random about -1,300). `results/ppo_pendulum*.log`.
 
 **Price coordinator** (`src/v2g/coordinator.py`): MPC whose future prices carry a premium mu0 + kappa * delay. Smoke test: premium 0 reproduces MPC exactly on 4 days. A fixed premium rescues crunch days (2022-11-15: -4,700 -> -292; 2022-10-24: -1,181 -> -8) but costs on calm days (2022-03-08: +3.37 -> -7.76 or -37.39). Training: `scripts/train_coordinator.py` (validation = the 16 tuning days, test = the 150 days). Ablation: `scripts/fixed_premium.py` (best constant premium tuned on the same validation days).
+
+### Day 4 (cont.) — first coordinator run; NaN bug; constant-premium ablation
+
+- **Bug:** the first RL run crashed at iteration about 80 with NaN weights. Cause: per-minibatch advantage normalisation; the last minibatch can have 1 sample, whose std is NaN. Fix: normalise over the whole batch, skip minibatches with fewer than 8 samples, assert finite inputs; features pass through nan_to_num. Tests pass and Pendulum still passes (seed 3: -243).
+- Before the crash the policy had not moved (validation about -25 flat). The 16 validation days are calm: only 2 are crunch days for MPC, and any premium fixes both.
+- **Constant premium** (tuned on the 16 validation days, best mu0 = 0, kappa = 0.02), sigma = 1, 150 test days: mean reward -75.0 vs robust MPC -76.7, AFAP -136.9, MPC -567.2, clairvoyant bound -30.0. Fixed premium - robust: +1.7 [-46, 41]. So a single tuned scalar premium is as good as the tuned robust-MPC headroom. The remaining room for a state-dependent coordinator is about 45 EUR/day.
+- Rerun setup: validation enlarged to 48 2022 days (the 16 plus 32 disjoint), excluded from training (212 training days); the fixed premium is re-tuned on the same 48 days; RL uses 32 episodes/iteration and 250 iterations. Earlier 16-day ablation files are kept with the suffix `_val16`.

@@ -77,6 +77,10 @@ def split_days():
     rng2 = np.random.default_rng(2027)
     idx = rng2.choice(len(te), 150, replace=False)
     test = [(te[i], int(s)) for i, s in zip(idx, rng2.integers(1e6, size=150))]
+    # 32 more validation days (2022, disjoint from the first 16) so checkpoint selection sees crunch days
+    rng3 = np.random.default_rng(2028)
+    rest = [i for i in range(len(tr)) if tr[i] not in {d for d, _ in val}]
+    val += [(tr[i], int(s)) for i, s in zip(rng3.choice(rest, 32, replace=False), rng3.integers(1e6, size=32))]
     val_dates = {d for d, _ in val}
     train_pool = [d for d in tr if d not in val_dates]
     return train_pool, val, test
@@ -86,8 +90,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sigma", type=float, default=1.0)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--iters", type=int, default=150)
-    ap.add_argument("--eps-per-iter", type=int, default=16)
+    ap.add_argument("--iters", type=int, default=250)
+    ap.add_argument("--eps-per-iter", type=int, default=32)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--val-every", type=int, default=10)
     ap.add_argument("--P", type=float, default=50.0)

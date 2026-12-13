@@ -68,7 +68,7 @@ def features(obs: dict, site) -> np.ndarray:
         p[t] * 10, float(fut.mean()) * 10, (p[t] - float(fut.mean())) * 10,
         float(fut.std()) * 10,
     ]
-    return np.asarray(f, dtype=np.float64)
+    return np.nan_to_num(np.asarray(f, dtype=np.float64), nan=0.0, posinf=10.0, neginf=-10.0)
 
 
 class PriceCoordinatedMPC(MPC):
