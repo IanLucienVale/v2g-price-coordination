@@ -31,6 +31,15 @@ def action_to_price(u: np.ndarray) -> tuple[float, float]:
     return MU0_SCALE * softplus(u[0] - 2.0), KAPPA_SCALE * softplus(u[1] - 2.0)
 
 
+KAPPA_D_SCALE = 0.05   # decentral: kappa = KAPPA_D_SCALE * softplus(u0); u0 = 0 -> about 0.035
+BETA_SCALE = 1.0       # decentral: beta = 2 * sigmoid(u1) in (0, 2); u1 = 0 -> 1 (plain duals)
+
+
+def action_to_decentral(u: np.ndarray) -> tuple[float, float]:
+    u = np.asarray(u, dtype=float)
+    return KAPPA_D_SCALE * softplus(u[0]), 2.0 / (1.0 + np.exp(-u[1]))
+
+
 def features(obs: dict, site) -> np.ndarray:
     """Site summary at step t (no future arrivals, no realised future PV)."""
     t, T, c = obs["t"], obs["n_steps"], site.cfg

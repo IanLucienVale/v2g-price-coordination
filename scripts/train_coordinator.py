@@ -30,8 +30,9 @@ def _init(sigma, P):
 def episode(args):
     """Run one day with the given policy weights. Returns (trajectory, summary)."""
     from v2g.ppo import PPO, PPOConfig
-    from v2g.coordinator import PriceCoordinatedMPC, features, action_to_price, N_FEATURES, ACT_DIM
-    state, (date, seed), deterministic, ppo_seed = args
+    from v2g.coordinator import PriceCoordinatedMPC, features, action_to_price, action_to_decentral, N_FEATURES, ACT_DIM
+    from v2g.decentral import DecentralPolicy, LearnedDualPrice
+    state, (date, seed), deterministic, ppo_seed, arch = args
     if "agent" not in _W:
         _W["agent"] = PPO(N_FEATURES, ACT_DIM, PPOConfig(), seed=0)
     agent = _W["agent"]
@@ -47,11 +48,14 @@ def episode(args):
         f = features(obs, site_)
         u, lp, v = agent.act(f, deterministic=deterministic)
         tr["obs"].append(f); tr["u"].append(u); tr["logp"].append(lp); tr["val"].append(v); tr["rew"].append(0.0)
-        mu0, kappa = action_to_price(u)
-        prem.append((obs["t"], mu0, kappa))
-        return mu0, kappa
+        a0, a1 = action_to_price(u) if arch == "central" else action_to_decentral(u)
+        prem.append((obs["t"], a0, a1))
+        return a0, a1
 
-    pol = PriceCoordinatedMPC(premium_fn=premium)
+    if arch == "central":   # actions (mu0, kappa) on top of the centralised MPC
+        pol = PriceCoordinatedMPC(premium_fn=premium)
+    else:                   # actions (kappa, beta) shaping the posted price; EVs respond individually
+        pol = DecentralPolicy(LearnedDualPrice(premium), "rl_decentral")
     obs = site.reset(date, seed)
     pol.reset(site)
     pre = 0.0  # reward before the first decision
@@ -64,8 +68,8 @@ def episode(args):
     tr["last_val"] = 0.0
     summ = site.summary()
     summ["pre_decision_reward"] = pre
-    summ["mean_mu0"] = float(np.mean([p[1] for p in prem])) if prem else 0.0
-    summ["mean_kappa"] = float(np.mean([p[2] for p in prem])) if prem else 0.0
+    summ["mean_a0"] = float(np.mean([p[1] for p in prem])) if prem else 0.0   # central: mu0; decentral: kappa
+    summ["mean_a1"] = float(np.mean([p[2] for p in prem])) if prem else 0.0   # central: kappa; decentral: beta
     return tr, summ, prem
 
 
@@ -95,37 +99,41 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--val-every", type=int, default=10)
     ap.add_argument("--P", type=float, default=50.0)
+    ap.add_argument("--limit-days", type=int, default=0)
+    ap.add_argument("--arch", choices=["central", "decentral"], default="central")
     args = ap.parse_args()
     from v2g.ppo import PPO, PPOConfig
     from v2g.coordinator import N_FEATURES, ACT_DIM
-    out = f"results/rl/sigma{args.sigma:g}_seed{args.seed}"
+    out = f"results/rl/{'' if args.arch == 'central' else 'decentral_'}sigma{args.sigma:g}_seed{args.seed}"
     os.makedirs(out, exist_ok=True)
     cfg = PPOConfig(gamma=0.99, lam=0.95, lr=3e-4, epochs=10, minibatch=128, ent_coef=0.0, init_log_std=-0.5)
     json.dump(dict(vars(args), ppo={k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(cfg).items()}),
               open(f"{out}/config.json", "w"), indent=1)
     agent = PPO(N_FEATURES, ACT_DIM, cfg, seed=args.seed)
     train_pool, val, test = split_days()
+    if args.limit_days:  # smoke tests only
+        val, test = val[:args.limit_days], test[:args.limit_days]
     rng = np.random.default_rng(args.seed)
     hist, best, t0 = [], -np.inf, time.time()
     import torch
     with mp.get_context("spawn").Pool(args.workers, initializer=_init, initargs=(args.sigma, args.P)) as pool:
         def run(days, det):
             st = agent.state_dict()
-            return pool.map(episode, [(st, dd, det, args.seed) for dd in days])
+            return pool.map(episode, [(st, dd, det, args.seed, args.arch) for dd in days])
 
         for it in range(args.iters + 1):
             if it % args.val_every == 0:
                 res = run(val, True)
                 v = float(np.mean([s["reward"] for _, s, _ in res]))
                 row = dict(iter=it, val_reward=v, val_shortfall=float(np.mean([s["shortfall_kwh"] for _, s, _ in res])),
-                           val_mu0=float(np.mean([s["mean_mu0"] for _, s, _ in res])),
-                           val_kappa=float(np.mean([s["mean_kappa"] for _, s, _ in res])))
+                           val_a0=float(np.mean([s["mean_a0"] for _, s, _ in res])),
+                           val_a1=float(np.mean([s["mean_a1"] for _, s, _ in res])))
                 if v > best:
                     best = v
                     torch.save(agent.state_dict(), f"{out}/best.pt")
                     row["saved"] = 1
-                print(f"[val] iter {it:3d} reward {v:9.2f} sf {row['val_shortfall']:.2f} mu0 {row['val_mu0']:.3f} "
-                      f"kappa {row['val_kappa']:.3f}  ({time.time()-t0:.0f}s)", flush=True)
+                print(f"[val] iter {it:3d} reward {v:9.2f} sf {row['val_shortfall']:.2f} a0 {row['val_a0']:.3f} "
+                      f"a1 {row['val_a1']:.3f}  ({time.time()-t0:.0f}s)", flush=True)
                 hist.append(row)
             if it == args.iters:
                 break
@@ -146,7 +154,7 @@ def main():
         res = run(test, True)
         with open(f"{out}/test150.csv", "w", newline="") as f:
             rows = [dict(sigma=args.sigma, seed=args.seed, **{k: s[k] for k in ("date", "reward", "reward_tol", "profit",
-                         "shortfall_kwh", "shortfall_tol_kwh", "mean_mu0", "mean_kappa")}) for _, s, _ in res]
+                         "shortfall_kwh", "shortfall_tol_kwh", "curtailed_kwh", "mean_a0", "mean_a1")}) for _, s, _ in res]
             w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)
         print(f"[test] mean reward {np.mean([r['reward'] for r in rows]):.2f} over {len(rows)} days "
               f"({time.time()-t0:.0f}s)", flush=True)
