@@ -12,7 +12,14 @@ Model (battery-side kWh, which EV2Gym both meters and bills; so the site is loss
 
 Every constraint is implied by the simulator's physics (tangents lie above the
 concave taper curve), so the LP relaxes the true problem: its value bounds any
-policy from above, up to EV2Gym's 0.01 kWh ceil per step (a few cents per day).
+policy from above.
+
+EV2Gym rounds the battery energy *up* to 0.01 kWh after every non-idle step. Near
+full charge the taper only approaches 100% asymptotically, so without modelling
+this the LP cannot reach a full-battery request that the simulator does reach,
+and the "bound" falls below real policies. Each EV-step therefore gets a free
+energy variable eps in [0, CEIL] that enters the state but not the bill or the
+site limit; this relaxes the rounding and keeps the LP a valid upper bound.
 """
 from __future__ import annotations
 
@@ -26,6 +33,7 @@ from scipy.sparse import coo_matrix
 from .energy_model import step_energy
 
 DT_H = 0.25
+CEIL = 0.01  # kWh, EV2Gym's per-step ceil
 
 
 @dataclass
@@ -82,7 +90,8 @@ def ev_params_for_day(site) -> list[EVParams]:
 
 
 def solve_day(evs: list[EVParams], prices: np.ndarray, upper: np.ndarray, lower: np.ndarray,
-              lam: float, taper: bool = True, v2g: bool = True) -> dict:
+              lam: float, taper: bool = True, v2g: bool = True, ceil: bool = True,
+              tol: float = 0.0) -> dict:
     """Solve the day LP. Returns value (EUR), per-EV planned energies and site duals."""
     T = len(prices)
     var = []  # (ev index, t) for x; then one s per EV
@@ -90,16 +99,18 @@ def solve_day(evs: list[EVParams], prices: np.ndarray, upper: np.ndarray, lower:
         for t in range(ev.a, ev.d + 1):
             var.append((i, t))
     nx = len(var)
-    n = nx + len(evs)
+    n = 2 * nx + len(evs)  # x, eps, s
     col = {v: j for j, v in enumerate(var)}
+    ecol = {v: nx + j for j, v in enumerate(var)}
     cost = np.zeros(n)
     lb, ub = np.zeros(n), np.zeros(n)
     for j, (i, t) in enumerate(var):
         cost[j] = prices[t]
         lb[j] = -evs[i].dis if v2g else 0.0
         ub[j] = evs[i].c
-    cost[nx:] = lam
-    ub[nx:] = np.inf
+    ub[nx:2 * nx] = CEIL if ceil else 0.0
+    cost[2 * nx:] = lam
+    ub[2 * nx:] = np.inf
 
     rows, cols, vals, rhs = [], [], [], []
     r = 0
@@ -113,14 +124,17 @@ def solve_day(evs: list[EVParams], prices: np.ndarray, upper: np.ndarray, lower:
     for i, ev in enumerate(evs):
         steps = list(range(ev.a, ev.d + 1))
         for m, t in enumerate(steps):
-            prefix = [(col[(i, tau)], 1.0) for tau in steps[: m + 1]]
+            prefix = [(col[(i, tau)], 1.0) for tau in steps[: m + 1]] + \
+                     [(ecol[(i, tau)], 1.0) for tau in steps[: m + 1]]
             add(prefix, ev.E - ev.e0)                                   # e after step <= E
             add([(j, -v) for j, v in prefix], ev.e0 - ev.e_min)         # e after step >= e_min
             if taper:
-                before = [(col[(i, tau)], 1.0) for tau in steps[:m]]
+                before = [(col[(i, tau)], 1.0) for tau in steps[:m]] + \
+                         [(ecol[(i, tau)], 1.0) for tau in steps[:m]]
                 for alpha, beta in ev.taper:                            # x_t - beta*sum_{<t} x <= alpha + beta*e0
                     add([(col[(i, t)], 1.0)] + [(j, -beta * v) for j, v in before], alpha + beta * ev.e0)
-        add([(col[(i, t)], -1.0) for t in steps] + [(nx + i, -1.0)], ev.e0 - ev.desired)  # e_dep + s >= desired
+        add([(col[(i, t)], -1.0) for t in steps] + [(ecol[(i, t)], -1.0) for t in steps]
+            + [(2 * nx + i, -1.0)], ev.e0 - ev.desired + tol)  # e_dep + s >= desired - tol
     site_rows = {}
     for t in range(T):
         ent = [(col[(i, t)], 1.0) for i, ev in enumerate(evs) if ev.a <= t <= ev.d]
@@ -140,7 +154,7 @@ def solve_day(evs: list[EVParams], prices: np.ndarray, upper: np.ndarray, lower:
         e = ev.e0
         for t in range(ev.a, ev.d + 1):
             traj[t] = e
-            e += x[col[(i, t)]]
+            e += x[col[(i, t)]] + x[ecol[(i, t)]]
         traj[ev.d + 1] = e
         plan.append(traj)
     # congestion price per step: EUR per kWh of EV energy (>=0 upper, >=0 lower)
@@ -148,5 +162,5 @@ def solve_day(evs: list[EVParams], prices: np.ndarray, upper: np.ndarray, lower:
     mu_up, mu_low = np.zeros(T), np.zeros(T)
     for t, (ru, rl) in site_rows.items():
         mu_up[t], mu_low[t] = -marg[ru], -marg[rl]
-    return dict(value=-res.fun, profit=-(cost[:nx] @ x[:nx]), shortfall=float(x[nx:].sum()),
+    return dict(value=-res.fun, profit=-(cost[:nx] @ x[:nx]), shortfall=float(x[2 * nx:].sum()),
                 plan=plan, x=x, var=var, mu_up=mu_up, mu_low=mu_low)

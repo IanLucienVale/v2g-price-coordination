@@ -68,3 +68,34 @@ Code: `src/v2g/lp.py` (day LP, HiGHS via scipy), `src/v2g/replay.py` (tracks the
 - **Pilot question answered: the cause is the taper.** Without the taper constraints, the replay misses 4.35 kWh/day against the LP's 0.11. The LP schedules last-minute charging in the high-SOC region where the simulator charges more slowly. This corrects the Day 0 guess ("probably not the taper").
 - **P = 45 is too tight**: even the clairvoyant LP misses 6.76 kWh/day (max 46.6 on one day), so the lambda penalty dominates every comparison. Drop it as the "tight" setting; consider P in {50, 55} instead.
 - **Congestion prices**: the site duals reach lambda (= 100 EUR/kWh) on days with unavoidable shortfall, and 48 EUR/kWh otherwise at P = 50. A learned price will need a scale or transform (for example log or clipping) when used as an RL action.
+
+## 2026-12-13 — Day 3: MPC baselines and Figure 1
+
+Code: `src/v2g/policies.py` (AFAP; MPC with PV-forecast discount rho and capacity margin), `scripts/sigma_sweep.py` -> `results/sigma_sweep.csv` (2,990 rows), `scripts/fig1.py` -> `results/fig1_gap_vs_sigma.{png,pdf}`, `results/fig1_table.csv`, `results/fig1_paired_stats.txt`.
+
+**Bound fix found while testing MPC.** MPC beat the "bound" on 2 of 3 days. Cause: EV2Gym rounds battery energy *up* to 0.01 kWh after each non-idle step. Near full charge the taper only approaches 100% asymptotically, so the LP could not reach a full-battery request the simulator does reach, and paid to charge early to shrink a tiny residual (0.002-0.004 kWh x 100 EUR/kWh). Fix: per-EV-step free-energy variable eps in [0, 0.01] in the bound LP (`ceil=True`). After the fix, 0 of 2,990 policy-days exceed the bound. MPC itself plans with `ceil=False`: counting on rounding gains made it much worse (-163, -311 on two days).
+
+**Metric artefacts.** Shortfalls of 0.01-0.05 kWh (taper/rounding) cost 1-5 EUR at lambda = 100. A tolerant metric (`reward_tol`: ignores the first 0.05 kWh per EV; the bound gets the same tolerance) changes the means by only 1-3 EUR/day. The exact metric is kept as primary; the choice is left open.
+
+**Robust MPC grid.** With rho only, the training-day optimum was rho = 1 at every sigma (edge of the grid), so a capacity margin m was added. Grid: rho in {0, 0.5, 1} x m in {0, 5, 10, 20} kW. Chosen on 2022 training days (interior): sigma 0, 0.25 -> (0.5, 5); 0.5 -> (0, 10); 1, 1.5 -> (0.5, 10).
+
+**Results (30 held-out 2023 weekdays per sigma, P = 50, lambda = 100). Mean gap to the bound, EUR/day:**
+
+| sigma | AFAP | MPC | robust MPC | MPC median | robust median |
+|---|---|---|---|---|---|
+| 0 | 93.7 | 88.6 | 25.4 | 0.51 | 1.66 |
+| 0.25 | 99.8 | 121.8 | 33.3 | 0.55 | 1.74 |
+| 0.5 | 110.1 | 178.7 | 29.3 | 0.49 | 1.52 |
+| 1.0 | 133.6 | 294.3 | 44.1 | 0.61 | 2.69 |
+| 1.5 | 159.4 | 400.8 | 30.8 | 0.79 | 2.84 |
+
+Shortfall kWh/day: MPC 0.90 -> 4.70 as sigma grows 0 -> 1.5; robust 0.26 -> 0.98; clairvoyant (unavoidable) 0.02 -> 0.69. Profit: MPC about -7.1 to -7.6 (close to the bound's about -7.0 to -7.2); robust about -8.6 to -9.7; AFAP about -10.8.
+
+**What the data say:**
+1. **The loss is a tail-risk problem.** For every policy, 79-98% of the mean gap comes from the worst 3 of 30 days ("crunch days": many EVs or high demand plus low PV). Means have very wide CIs; medians are 0.5-5 EUR/day.
+2. **MPC wins typical days and loses crunch days badly.** It is better than robust MPC on about 70% of days (small margins), worse on about 30% (by a lot). Paired mean difference MPC - robust: +63 (sigma 0, 95% CI [0.5, 162]) rising to +370 (sigma 1.5, CI [67, 758]).
+3. **Forecast error hurts naive MPC; tuned headroom absorbs most of it.** MPC's gap grows about 4.5x from sigma 0 to 1.5; robust MPC's stays about 25-45.
+4. **Even with a perfect PV forecast, about 25 EUR/day remains** (robust, sigma = 0): this comes from *unseen future arrivals*, not from PV.
+5. Implication for RL: a fixed headroom pays a premium on every day to protect a few. A **state-dependent** hedge (hedge only when a crunch is likely) is the opportunity for a learned price / coordinator. The arrival side (finding 4) may matter as much as PV.
+
+**Caveats:** 30 test days is thin for a heavy-tailed outcome; extend to about 150 before writing claims. Results are tied to lambda = 100; check sensitivity. sigma = 1 is a seasonal-average forecast (pessimistic).

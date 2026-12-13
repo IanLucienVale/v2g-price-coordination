@@ -29,6 +29,7 @@ from .energy_model import action_for_energy, energy_bounds, step_energy  # noqa:
 from .exogenous import day_prices, site_exogenous  # noqa: E402
 
 DT_H = 0.25  # hours per step
+SF_TOL = 0.05  # kWh per EV, for the tolerant shortfall metric
 
 
 @dataclass
@@ -232,6 +233,9 @@ class SiteEnv:
             date=str(self.date), seed=self.seed, n_ev=len(evs), requested_kwh=requested,
             profit=float(L["profit"].sum()), shortfall_kwh=sf,
             reward=float(L["profit"].sum() - c.lam * sf),
+            # shortfall ignoring the first SF_TOL kWh per EV (taper/rounding artefacts)
+            shortfall_tol_kwh=float(sum(max(0.0, s_i - SF_TOL) for _, s_i in self.departed)),
+            reward_tol=float(L["profit"].sum() - c.lam * sum(max(0.0, s_i - SF_TOL) for _, s_i in self.departed)),
             unmet_pct=100 * sf / requested if requested > 0 else 0.0,
             curtailed_kwh=float(L["curtailed_kwh"].sum()),
             max_overload_kw=float(over.max()), peak_ev_kw=float(L["ev_power"].max()),
