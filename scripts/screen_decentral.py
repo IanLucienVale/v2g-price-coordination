@@ -18,6 +18,8 @@ import numpy as np
 
 DELAY_K = [0.02, 0.05, 0.1, 0.2]
 DUAL_K = [0.0, 0.01, 0.02, 0.05, 0.1]
+CAP = 5.0          # EUR/kWh tariff cap for the "dualcap" family
+FAMILIES = None    # set from --families
 _W = {}
 
 
@@ -26,12 +28,14 @@ def work(task):
     from v2g.site_env import SiteConfig, SiteEnv
     from v2g.decentral import DecentralPolicy, ZeroPrice, DelayPremium, DualMPCPrice, ClairvoyantDualPrice
     from v2g.policies import run_day
-    split, date, seed = task
+    split, date, seed, fams = task
     if "site" not in _W:
         _W["site"] = SiteEnv(SiteConfig(P_kw=50.0, sigma=1.0), workdir=f"results/_env/{os.getpid()}")
     site = _W["site"]
     pols = [("selfish", 0.0, ZeroPrice())] + [("delay", k, DelayPremium(kappa=k)) for k in DELAY_K] \
-        + [("dual", k, DualMPCPrice(k)) for k in DUAL_K] + [("clairdual", 0.0, ClairvoyantDualPrice())]
+        + [("dual", k, DualMPCPrice(k)) for k in DUAL_K] + [("clairdual", 0.0, ClairvoyantDualPrice())] \
+        + [("dualcap", k, DualMPCPrice(k, CAP)) for k in DUAL_K + [0.2]]
+    pols = [p for p in pols if p[0] in fams]
     rows = []
     for fam, k, pf in pols:
         r = run_day(site, DecentralPolicy(pf, f"{fam}{k:g}"), date, seed)
@@ -43,7 +47,8 @@ def work(task):
 
 def summarise(path):
     import pandas as pd
-    df = pd.read_csv(path)
+    df = pd.concat([pd.read_csv(p) for p in path.split("+")])
+    path = path.split("+")[-1]
     sc = pd.read_csv("results/screen_settings.csv")
     sc = sc[(sc.setting == "base") & (sc.kind == "const")]
     bound = sc.groupby("date").bound.first()
@@ -78,10 +83,12 @@ if __name__ == "__main__":
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", default="results/screen_decentral.csv")
     ap.add_argument("--summary-only", action="store_true")
+    ap.add_argument("--families", default="selfish,delay,dual,clairdual")
     args = ap.parse_args()
     if not args.summary_only:
         _, val, test = split_days()
-        tasks = [(sp, d, s) for sp, days in (("val", val), ("test", test)) for d, s in days]
+        fams = args.families.split(",")
+        tasks = [(sp, d, s, fams) for sp, days in (("val", val), ("test", test)) for d, s in days]
         done = set()
         if os.path.exists(args.out):
             import pandas as pd

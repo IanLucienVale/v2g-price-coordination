@@ -184,3 +184,16 @@ Six settings x (48 validation + 150 test days); 0 policy-days above the bound; 0
 - Selected baseline for RL: dual-price MPC + premium, kappa = 0.1 (validation -38.5).
 
 **RL (decentral):** actions (kappa_t, beta_t): delay premium and a scale on the forecast LP's congestion duals (`LearnedDualPrice`). The init (kappa about 0.035, beta = 1) is close to the dual + premium rule. Training seed 0 started (250 iterations x 32 episodes; checkpoint = validation best; test = 150 days).
+
+### Day 6 — decentral RL attempt 1 failed; diagnosis; price cap
+
+- **RL attempt 1** (actions kappa = 0.05 softplus, beta = 2 sigmoid in (0, 2)), stopped at iteration 120. Validation: -35 at init, then -69 to -110 from iteration 10 on; best = init. No learning.
+- **Diagnosis, fixed (kappa, beta) grid on the 48 validation days** (`scripts/decentral_grid.py`, `results/decentral_grid_val.csv`). Mean reward:
+  - beta = 1: -42 / -39 / -39 for kappa 0.035 / 0.1 / 0.2;
+  - beta = 0.8-0.9: -62 to -105;
+  - **beta >= 1.2: -4,800 to -34,000**, even on calm days (median -13,000 to -36,000 at beta >= 1.5).
+
+  A cliff. With beta > 1 the posted surcharge exceeds the shortfall penalty, so EVs discharge everything and take the penalty. PPO's exploration into beta > 1 produced -50,000 episodes that dominated the gradient. Per-day hindsight best over the grid: -32.4, only about 6 EUR/day better than the best fixed rule on validation.
+- **Worst test days:** on the 3 extreme days (bound -560 to -1,345: capacity physically short) the uncapped dual rule collapses (-5,900 to -6,500) while the delay rule loses -1,400 to -2,600. The cause is the same mechanism: duals approach lambda, EVs become indifferent and herd or discharge.
+- **Price cap test** (6 worst test days + 8 validation days): cap 5 EUR/kWh on the posted surcharge fixes the extreme days (dual kappa = 0.1: -6,151 -> -1,791; -6,490 -> -2,267; -5,885 -> -1,153). Calm days are unchanged for caps >= 1. One day is worse (2023-01-17: -544 -> -1,434). Adopted CAP = 5 EUR/kWh (20x below lambda, 20-50x above energy prices; a tariff cap).
+- **RL action space redesigned:** kappa in (0, 0.3), beta in (0, 1], u = 0 -> (0.1, 0.98) = the best fixed rule; posted price capped; init log-std -1.0. Running: capped dual family on all 198 days (`results/screen_decentral_cap.csv`) as the new baseline.

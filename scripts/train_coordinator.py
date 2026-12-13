@@ -100,13 +100,15 @@ def main():
     ap.add_argument("--val-every", type=int, default=10)
     ap.add_argument("--P", type=float, default=50.0)
     ap.add_argument("--limit-days", type=int, default=0)
+    ap.add_argument("--init-log-std", type=float, default=-1.0)
     ap.add_argument("--arch", choices=["central", "decentral"], default="central")
     args = ap.parse_args()
     from v2g.ppo import PPO, PPOConfig
     from v2g.coordinator import N_FEATURES, ACT_DIM
     out = f"results/rl/{'' if args.arch == 'central' else 'decentral_'}sigma{args.sigma:g}_seed{args.seed}"
     os.makedirs(out, exist_ok=True)
-    cfg = PPOConfig(gamma=0.99, lam=0.95, lr=3e-4, epochs=10, minibatch=128, ent_coef=0.0, init_log_std=-0.5)
+    cfg = PPOConfig(gamma=0.99, lam=0.95, lr=3e-4, epochs=10, minibatch=128, ent_coef=0.0,
+                    init_log_std=-0.5 if args.arch == "central" else args.init_log_std)
     json.dump(dict(vars(args), ppo={k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(cfg).items()}),
               open(f"{out}/config.json", "w"), indent=1)
     agent = PPO(N_FEATURES, ACT_DIM, cfg, seed=args.seed)

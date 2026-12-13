@@ -29,6 +29,7 @@ from .policies import MPC
 DT_H = 0.25
 BIG = 1e6
 K_SEG = 4
+CAP = 5.0     # EUR/kWh tariff cap on the posted surcharge (see DualMPCPrice)
 DELTA = 0.05  # EUR/kWh marginal wear cost at full power
 
 
@@ -126,10 +127,16 @@ class DelayPremium:
 
 class DualMPCPrice(MPC):
     """Non-anticipative: solve the central forecast LP (connected EVs, forecast capacity,
-    optional delay premium) and post its congestion duals plus the premium as mu."""
-    def __init__(self, kappa=0.0):
+    optional delay premium) and post its congestion duals plus the premium as mu.
+    cap: posted surcharge is clipped to [-cap, cap] EUR/kWh (a tariff cap). Without it,
+    on days where shortfall is unavoidable the duals approach lambda, EVs become
+    indifferent between charging and shortfall, and they herd/discharge."""
+    def __init__(self, kappa=0.0, cap=None):
         super().__init__()
-        self.kappa = kappa
+        self.kappa, self.cap = kappa, cap
+
+    def _post(self, mu):
+        return mu if self.cap is None else np.clip(mu, -self.cap, self.cap)
 
     def __call__(self, obs, site):
         t = obs["t"]
@@ -141,7 +148,7 @@ class DualMPCPrice(MPC):
         k = np.arange(len(site.prices)) - t
         prem = np.where(k >= 1, self.kappa * k * DT_H, 0.0)
         sol = solve_day(evs, site.prices + prem, upper, lower, site.cfg.lam, taper=True, ceil=False)
-        return prem + sol["mu_up"] - sol["mu_low"]
+        return self._post(prem + sol["mu_up"] - sol["mu_low"])
 
 
 class ClairvoyantDualPrice:
@@ -159,8 +166,8 @@ class LearnedDualPrice(DualMPCPrice):
     """mu = premium(kappa_t) + beta_t * duals of the central forecast LP solved with that premium.
     (kappa_t, beta_t) come from a callback (obs, site) -> (kappa, beta), e.g. a PPO policy.
     beta = 1, kappa = 0: plain dual prices; beta = 1, kappa = 0.05: dual prices with premium."""
-    def __init__(self, control_fn):
-        super().__init__(0.0)
+    def __init__(self, control_fn, cap=CAP):
+        super().__init__(0.0, cap)
         self.control_fn = control_fn
         self.last = (0.0, 1.0)
 
@@ -176,4 +183,4 @@ class LearnedDualPrice(DualMPCPrice):
         k = np.arange(len(site.prices)) - t
         prem = np.where(k >= 1, kappa * k * DT_H, 0.0)
         sol = solve_day(evs, site.prices + prem, upper, lower, site.cfg.lam, taper=True, ceil=False)
-        return prem + beta * (sol["mu_up"] - sol["mu_low"])
+        return self._post(prem + beta * (sol["mu_up"] - sol["mu_low"]))

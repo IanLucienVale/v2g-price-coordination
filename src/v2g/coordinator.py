@@ -31,13 +31,23 @@ def action_to_price(u: np.ndarray) -> tuple[float, float]:
     return MU0_SCALE * softplus(u[0] - 2.0), KAPPA_SCALE * softplus(u[1] - 2.0)
 
 
-KAPPA_D_SCALE = 0.05   # decentral: kappa = KAPPA_D_SCALE * softplus(u0); u0 = 0 -> about 0.035
-BETA_SCALE = 1.0       # decentral: beta = 2 * sigmoid(u1) in (0, 2); u1 = 0 -> 1 (plain duals)
+# decentral actions. Diagnosis (LOG, Day 6): beta > 1 makes the posted price exceed the
+# shortfall penalty and EVs sell everything (about -50,000 EUR/day), a cliff that wrecked PPO.
+# So beta is bounded to (0, 1] and kappa to (0, KAPPA_D_MAX); u = 0 gives the
+# best fixed rule (KAPPA_D_INIT, beta about 0.98). The posted price is also capped (decentral.CAP).
+KAPPA_D_MAX = 0.3
+KAPPA_D_INIT = 0.1
+BETA_SHIFT = 4.0
+
+
+def _sigmoid(x):
+    return 1.0 / (1.0 + np.exp(-x))
 
 
 def action_to_decentral(u: np.ndarray) -> tuple[float, float]:
     u = np.asarray(u, dtype=float)
-    return KAPPA_D_SCALE * softplus(u[0]), 2.0 / (1.0 + np.exp(-u[1]))
+    c = np.log(KAPPA_D_INIT / (KAPPA_D_MAX - KAPPA_D_INIT))
+    return KAPPA_D_MAX * _sigmoid(u[0] + c), _sigmoid(u[1] + BETA_SHIFT)
 
 
 def features(obs: dict, site) -> np.ndarray:
