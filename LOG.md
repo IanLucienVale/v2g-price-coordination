@@ -99,3 +99,29 @@ Shortfall kWh/day: MPC 0.90 -> 4.70 as sigma grows 0 -> 1.5; robust 0.26 -> 0.98
 5. Implication for RL: a fixed headroom pays a premium on every day to protect a few. A **state-dependent** hedge (hedge only when a crunch is likely) is the opportunity for a learned price / coordinator. The arrival side (finding 4) may matter as much as PV.
 
 **Caveats:** 30 test days is thin for a heavy-tailed outcome; extend to about 150 before writing claims. Results are tied to lambda = 100; check sensitivity. sigma = 1 is a seasonal-average forecast (pessimistic).
+
+## 2026-12-13 — 150 held-out test days; PPO check
+
+**Run note.** The first 150-day run and the first Pendulum run crawled for about an hour: the machine was swapping (10.5/11 GB swap, about 60 MB free, mostly from other apps). Both were killed. `sigma_sweep.py` now appends rows per finished (sigma, day), resumes, and defaults to 4 workers. Rerun: 750 tasks in 643 s.
+
+**150 held-out 2023 weekdays per sigma** (`results/sigma_sweep_test150.csv`, robust config fixed from the 2022 tuning, no retuning). 0 policy-days above the bound; 0 overload. `results/test150_paired_stats.txt`. Mean gap, EUR/day [95% bootstrap CI]:
+
+| sigma | AFAP | MPC | robust MPC | MPC - robust (paired) | AFAP - robust (paired) |
+|---|---|---|---|---|---|
+| 0 | 64.2 | 274.8 | 67.7 | 207.2 [116, 312] | -3.5 [-59, 51] |
+| 0.25 | 66.3 | 276.7 | 63.7 | 213.1 [112, 337] | 2.7 [-45, 52] |
+| 0.5 | 71.9 | 324.2 | 50.3 | 274.0 [149, 418] | 21.6 [-17, 67] |
+| 1.0 | 106.9 | 537.2 | 46.7 | 490.5 [304, 706] | 60.2 [18, 111] |
+| 1.5 | 139.7 | 792.4 | 70.7 | 721.7 [482, 985] | 69.1 [19, 129] |
+
+Shortfall kWh/day: MPC 2.86 -> 8.30; robust 0.77 -> 1.06; AFAP 0.71 -> 1.74; clairvoyant 0.11 -> 0.38. MPC has a shortfall > 0.05 kWh on 42-60 of 150 days.
+
+**Corrections to the 30-day reading (Day 3 entry):**
+- The 30-day sample understated MPC's losses: at sigma = 0 the gap is 275, not 89. Arrival uncertainty alone sinks certainty-equivalent MPC.
+- "Robust MPC beats AFAP" holds only for sigma >= 1. At sigma <= 0.5 the paired mean difference is indistinguishable from 0, although robust MPC wins on about 90% of days (its own few bad days offset that).
+- Robust MPC's gap stays at about 47-71 across sigma.
+- Figure 1 now uses the 150 days.
+
+**PPO sanity (Pendulum-v1, 150 iterations x 2,000 steps)**: final mean return over the last 10 iterations: -213, -205, -175 for seeds 0, 1, 2 (pass threshold -400; random about -1,300). `results/ppo_pendulum*.log`.
+
+**Price coordinator** (`src/v2g/coordinator.py`): MPC whose future prices carry a premium mu0 + kappa * delay. Smoke test: premium 0 reproduces MPC exactly on 4 days. A fixed premium rescues crunch days (2022-11-15: -4,700 -> -292; 2022-10-24: -1,181 -> -8) but costs on calm days (2022-03-08: +3.37 -> -7.76 or -37.39). Training: `scripts/train_coordinator.py` (validation = the 16 tuning days, test = the 150 days). Ablation: `scripts/fixed_premium.py` (best constant premium tuned on the same validation days).

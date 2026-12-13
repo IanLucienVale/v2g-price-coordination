@@ -1,0 +1,152 @@
+"""Train the price coordinator (hedging premium on top of MPC) with from-scratch PPO.
+
+Data split (no overlap):
+  * training episodes: random 2022 weekdays, random EV seeds, excluding validation days
+  * validation (checkpoint selection): the 16 sigma_sweep training days (2022)
+  * test: the 150 held-out 2023 days of sigma_sweep_test150 (same dates and EV seeds)
+Decision steps are steps with at least one EV connected; reward from skipped steps
+is added to the previous decision. Rewards are the environment's own
+(profit - lambda * shortfall), unshaped.
+
+Usage: python scripts/train_coordinator.py --sigma 1.0 --seed 0 [--iters 150]
+"""
+import os, sys, csv, time, json, argparse
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+os.environ.setdefault("MPLCONFIGDIR", os.path.join(os.path.dirname(__file__), "..", ".matplotlib"))
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+import multiprocessing as mp
+import numpy as np
+
+_W = {}
+
+
+def _init(sigma, P):
+    import warnings; warnings.filterwarnings("ignore")
+    import torch; torch.set_num_threads(1)
+    from v2g.site_env import SiteConfig, SiteEnv
+    _W["site"] = SiteEnv(SiteConfig(P_kw=P, sigma=sigma), workdir=f"results/_env/{os.getpid()}")
+
+
+def episode(args):
+    """Run one day with the given policy weights. Returns (trajectory, summary)."""
+    from v2g.ppo import PPO, PPOConfig
+    from v2g.coordinator import PriceCoordinatedMPC, features, action_to_price, N_FEATURES, ACT_DIM
+    state, (date, seed), deterministic, ppo_seed = args
+    if "agent" not in _W:
+        _W["agent"] = PPO(N_FEATURES, ACT_DIM, PPOConfig(), seed=0)
+    agent = _W["agent"]
+    agent.load_state_dict(state)
+    import zlib
+    rng_seed = zlib.crc32(f"{date}|{seed}|{ppo_seed}".encode())  # reproducible across processes
+    import torch; torch.manual_seed(rng_seed)
+    site = _W["site"]
+    tr = dict(obs=[], u=[], logp=[], val=[], rew=[])
+    prem = []
+
+    def premium(obs, site_):
+        f = features(obs, site_)
+        u, lp, v = agent.act(f, deterministic=deterministic)
+        tr["obs"].append(f); tr["u"].append(u); tr["logp"].append(lp); tr["val"].append(v); tr["rew"].append(0.0)
+        mu0, kappa = action_to_price(u)
+        prem.append((obs["t"], mu0, kappa))
+        return mu0, kappa
+
+    pol = PriceCoordinatedMPC(premium_fn=premium)
+    obs = site.reset(date, seed)
+    pol.reset(site)
+    pre = 0.0  # reward before the first decision
+    while obs is not None:
+        obs, info = site.step(pol(obs, site))
+        if tr["rew"]:
+            tr["rew"][-1] += info["reward"]
+        else:
+            pre += info["reward"]
+    tr["last_val"] = 0.0
+    summ = site.summary()
+    summ["pre_decision_reward"] = pre
+    summ["mean_mu0"] = float(np.mean([p[1] for p in prem])) if prem else 0.0
+    summ["mean_kappa"] = float(np.mean([p[2] for p in prem])) if prem else 0.0
+    return tr, summ, prem
+
+
+def split_days():
+    from v2g.site_env import weekdays
+    rng = np.random.default_rng(2026)  # same draws as scripts/sigma_sweep.py
+    tr, te = weekdays(2022), weekdays(2023)
+    val = [(tr[i], int(s)) for i, s in zip(rng.choice(len(tr), 16, replace=False), rng.integers(1e6, size=16))]
+    rng2 = np.random.default_rng(2027)
+    idx = rng2.choice(len(te), 150, replace=False)
+    test = [(te[i], int(s)) for i, s in zip(idx, rng2.integers(1e6, size=150))]
+    val_dates = {d for d, _ in val}
+    train_pool = [d for d in tr if d not in val_dates]
+    return train_pool, val, test
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sigma", type=float, default=1.0)
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--iters", type=int, default=150)
+    ap.add_argument("--eps-per-iter", type=int, default=16)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--val-every", type=int, default=10)
+    ap.add_argument("--P", type=float, default=50.0)
+    args = ap.parse_args()
+    from v2g.ppo import PPO, PPOConfig
+    from v2g.coordinator import N_FEATURES, ACT_DIM
+    out = f"results/rl/sigma{args.sigma:g}_seed{args.seed}"
+    os.makedirs(out, exist_ok=True)
+    cfg = PPOConfig(gamma=0.99, lam=0.95, lr=3e-4, epochs=10, minibatch=128, ent_coef=0.0, init_log_std=-0.5)
+    json.dump(dict(vars(args), ppo={k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(cfg).items()}),
+              open(f"{out}/config.json", "w"), indent=1)
+    agent = PPO(N_FEATURES, ACT_DIM, cfg, seed=args.seed)
+    train_pool, val, test = split_days()
+    rng = np.random.default_rng(args.seed)
+    hist, best, t0 = [], -np.inf, time.time()
+    import torch
+    with mp.get_context("spawn").Pool(args.workers, initializer=_init, initargs=(args.sigma, args.P)) as pool:
+        def run(days, det):
+            st = agent.state_dict()
+            return pool.map(episode, [(st, dd, det, args.seed) for dd in days])
+
+        for it in range(args.iters + 1):
+            if it % args.val_every == 0:
+                res = run(val, True)
+                v = float(np.mean([s["reward"] for _, s, _ in res]))
+                row = dict(iter=it, val_reward=v, val_shortfall=float(np.mean([s["shortfall_kwh"] for _, s, _ in res])),
+                           val_mu0=float(np.mean([s["mean_mu0"] for _, s, _ in res])),
+                           val_kappa=float(np.mean([s["mean_kappa"] for _, s, _ in res])))
+                if v > best:
+                    best = v
+                    torch.save(agent.state_dict(), f"{out}/best.pt")
+                    row["saved"] = 1
+                print(f"[val] iter {it:3d} reward {v:9.2f} sf {row['val_shortfall']:.2f} mu0 {row['val_mu0']:.3f} "
+                      f"kappa {row['val_kappa']:.3f}  ({time.time()-t0:.0f}s)", flush=True)
+                hist.append(row)
+            if it == args.iters:
+                break
+            days = [(train_pool[i], int(s)) for i, s in zip(rng.integers(len(train_pool), size=args.eps_per_iter),
+                                                             rng.integers(1e6, size=args.eps_per_iter))]
+            res = run(days, False)
+            stats = agent.update([tr for tr, _, _ in res if len(tr["rew"])])
+            hist.append(dict(iter=it, train_reward=float(np.mean([s["reward"] for _, s, _ in res])),
+                             train_shortfall=float(np.mean([s["shortfall_kwh"] for _, s, _ in res])), **stats))
+            if it % 5 == 0:
+                print(f"iter {it:3d} train reward {hist[-1]['train_reward']:9.2f} kl {stats['approx_kl']:.4f} "
+                      f"log_std {stats['log_std']:.2f}  ({time.time()-t0:.0f}s)", flush=True)
+        keys = sorted({k for h in hist for k in h})
+        with open(f"{out}/history.csv", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=keys); w.writeheader(); w.writerows(hist)
+        # test the selected checkpoint on the 150 held-out days
+        agent.load_state_dict(torch.load(f"{out}/best.pt", weights_only=False))
+        res = run(test, True)
+        with open(f"{out}/test150.csv", "w", newline="") as f:
+            rows = [dict(sigma=args.sigma, seed=args.seed, **{k: s[k] for k in ("date", "reward", "reward_tol", "profit",
+                         "shortfall_kwh", "shortfall_tol_kwh", "mean_mu0", "mean_kappa")}) for _, s, _ in res]
+            w = csv.DictWriter(f, fieldnames=rows[0].keys()); w.writeheader(); w.writerows(rows)
+        print(f"[test] mean reward {np.mean([r['reward'] for r in rows]):.2f} over {len(rows)} days "
+              f"({time.time()-t0:.0f}s)", flush=True)
+
+
+if __name__ == "__main__":
+    main()

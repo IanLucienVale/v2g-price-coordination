@@ -20,7 +20,14 @@ df["gap"] = df["bound"] - df["reward"]
 mpcs = [p for p in df.policy.unique() if p.startswith("rmpc")]
 train = df[df.split == "train"].groupby(["sigma", "policy"]).reward.mean()
 chosen = {s: max(mpcs, key=lambda p: train.loc[(s, p)]) for s in sorted(df.sigma.unique())}
-test = df[df.split == "test"]
+# test rows: the 150 held-out days if available (scripts/sigma_sweep.py --chosen-only), else the 30
+T150 = "results/sigma_sweep_test150.csv"
+if os.path.exists(T150):
+    test = pd.read_csv(T150)
+    test["gap"] = test["bound"] - test["reward"]
+else:
+    test = df[df.split == "test"]
+N_TEST = test.groupby("sigma").date.nunique().min()
 
 rng = np.random.default_rng(0)
 
@@ -64,7 +71,7 @@ for ax, (m, ylab, title) in zip(axes, panels):
     if m == "shortfall":
         d = tab[tab.policy == "clairvoyant"]
         ax.plot(d.sigma, d.shortfall_mean, color=TEXT2, lw=1.5, ls="--", label="Clairvoyant (unavoidable)")
-        ax.annotate("Clairvoyant (unavoidable)", (d.sigma.iloc[-1], d.shortfall_mean.iloc[-1]), xytext=(8, -13),
+        ax.annotate("Clairvoyant (unavoidable)", (d.sigma.iloc[-1], d.shortfall_mean.iloc[-1]), xytext=(8, 0),
                     textcoords="offset points", va="center", fontsize=9, color=TEXT2)
     ax.set_xlabel("PV forecast error scale  σ")
     ax.set_ylabel(ylab)
@@ -76,7 +83,7 @@ for ax, (m, ylab, title) in zip(axes, panels):
     ax.set_ylim(bottom=0)
     ax.set_xlim(-0.05, 2.25)
 axes[0].legend(loc="upper left", frameon=False, fontsize=9, labelcolor=TEXT)
-fig.text(0.01, -0.06, "30 held-out 2023 weekdays per σ (same EVs and PV for every policy); P = 50 kW, λ = 100 EUR/kWh. "
+fig.text(0.01, -0.06, f"{N_TEST} held-out 2023 weekdays per σ (same EVs and PV for every policy); P = 50 kW, λ = 100 EUR/kWh. "
          "Bands: 95% bootstrap CI of the mean.\n"
          "σ = 0: perfect PV forecast; σ = 1: seasonal-average forecast (no weather forecast). Robust MPC headroom tuned on 16 training days (2022).",
          fontsize=8, color=TEXT2)
