@@ -139,3 +139,23 @@ Shortfall kWh/day: MPC 2.86 -> 8.30; robust 0.77 -> 1.06; AFAP 0.71 -> 1.74; cla
 - **RL (PPO, 250 iterations x 32 episodes, checkpoint at the validation best, iteration 220):** validation curve -166 -> -101 (iteration 40) -> -36 (110) -> plateau about -49 -> -27 (220). Wall time 7.4 h, including about 6 h of machine sleep.
 - **150 test days: RL -37.8 vs constant premium -37.7; paired difference -0.1 [-0.3, 0.1].** Statistically a tie. RL is slightly better on the constant premium's 10 worst days (+5.4 total) and slightly worse on the other 140 (-15.7 total). Mean kappa used by RL is about 0.02, below the constant 0.05, so it hedges selectively, but this buys nothing measurable.
 - **Interpretation:** in this setting a single tuned scalar premium leaves 7.7 EUR/day to the clairvoyant bound, concentrated in 4 days (gaps of 67-176) that every policy loses about equally. Those losses are plausibly the price of not foreseeing arrivals rather than a policy deficiency. The clairvoyant bound is loose here, so "RL > constant" is not demonstrable in this setting. Open: re-tune robust MPC on the 48 days for full fairness; check whether the worst days are recoverable by any non-anticipative policy.
+
+### Day 5b — setting screen and value-of-information diagnostic (`scripts/screen_settings.py`)
+
+Six settings x (48 validation + 150 test days); 0 policy-days above the bound; 0 overload. Test means in EUR/day: gap to the bound, plus the "headroom" for day-adaptive pricing = (best kappa per day in hindsight) - (one kappa tuned on validation).
+
+| setting | kappa* | gap: global constant | gap: per-day hindsight | headroom [95% CI] | arrival oracle kappa=0 / kappa=0.05 |
+|---|---|---|---|---|---|
+| base (sigma 1) | 0.05 | 7.69 | 4.60 | 3.08 [2.61, 3.56] | 92.3 / 7.31 |
+| sigma0 | 0.10 | 6.41 | 3.19 | 3.23 [2.70, 3.79] | 2.77 / 6.00 |
+| lam20 | 0.05 | 4.34 | 1.38 | 2.96 [2.52, 3.42] | 25.4 / 4.32 |
+| lam5 | 0.05 | 3.71 | 0.75 | 2.96 [2.50, 3.43] | 7.66 / 3.75 |
+| demandvar (3-10 EVs/day) | 0.10 | 9.43 | 6.16 | 3.27 [2.66, 3.95] | 90.6 / 9.21 |
+| tight (sigma 1.5, P 47) | 0.50 | 14.82 | 11.69 | 3.13 [2.20, 4.52] | 331 / 14.1 |
+
+**Readings:**
+- **Day-adaptive pricing has about 3 EUR/day of headroom in every setting.** This is an optimistic estimate: a per-day max over 7 kappas also picks up noise. It does not grow with penalty, demand variability or tightness. A tuned constant premium is near-optimal across these variations, which is consistent with RL tying it at sigma = 1.
+- **Perfect information does not close the gap:** with arrivals known and the PV forecast perfect (sigma0, oracle, kappa = 0), MPC is still 2.77 from the bound. The ceil-relaxed taper bound is loose by about 2-3 EUR/day on average.
+- **Knowing future arrivals barely matters once a premium is set:** base gap 7.69 (constant) vs 7.31 (arrival oracle, same kappa). Without a premium, arrival foresight is worth about 445 EUR/day (537 -> 92). **The premium is effectively a substitute for foreseeing arrivals.**
+- With arrivals known, the premium costs about 3 EUR/day (sigma0 oracle 2.77 -> 6.00): it is an insurance cost.
+- **Conclusion:** with a centralised MPC that knows the site limit, one scalar premium leaves at most about 3 EUR/day for any smarter price. RL cannot show a meaningful gain in this architecture. The headroom for learned prices must come from an architecture where the price itself has to do the coordinating (decentralised EV response without the site rows), not from harder exogenous conditions.
