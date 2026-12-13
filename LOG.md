@@ -1,0 +1,70 @@
+# LOG
+
+## 2026-12-08 — Day 0: environment and EV2Gym audit
+
+Setup: conda env at `.venv` (Python 3.11.18), ev2gym 2.0.0, torch 2.15.0, scipy 1.17.1. Probe: `scripts/probe_env.py`.
+
+Findings from reading the ev2gym 2.0.0 source and the probe:
+
+1. **Built-in forecast noise is unusable.** `Transformer.generate_*_forecast` draws forecast ~ N(forecast_mean% x actual, forecast_std% x actual), i.i.d. per step, from the global `np.random`. With the example config the forecast is about 0.3 x actual (measured ratio 0.30). It has no temporal correlation and is not seeded through `tr_rng`. -> Write our own forecast model.
+2. **Load and PV data**: one year of residential 15-min load (`residential_loads.csv`, 24 columns) and 2019 hourly NL PV (`pv_netherlands.csv`), indexed by calendar day only. The workplace scenario uses the *residential* load (source has a TODO). EV2Gym scales the load so that its max equals the transformer rating (mean 47.7, max 98.7 kW at 100 kW) and PV to about 0.8 x rating. -> Do our own scaling.
+3. **The transformer limit is never enforced**; overload is only logged. Charger-level normalisation only caps the sum of actions per charging station. -> Enforce by projection in our wrapper.
+4. **Billing on battery-side energy**: `EV_Charger.step` bills `abs(actual_energy)` (energy after charge efficiency), and site power is computed from it too. Efficiency losses are therefore not paid for. Discharge also uses `isinstance(self.charge_efficiency, dict)` to pick the discharge-efficiency branch. -> Settle the grid-side vs battery-side convention in the energy model (Day 2).
+5. **Taper**: two-stage model with transition SOC drawn from U[0.7, 0.9] and multiplier 5; the tail is short. Probe EV: 2.475 kWh/step (9.9 kW battery-side for an 11 kW command) until about 0.88 SOC, then reaches 1.0 within about 3 steps. Charging to 100% is feasible. The pilot LP's 8-9 kWh replay shortfall is probably not explained by the taper alone; check on Day 2.
+6. **No minimum charging current** in the v2g spec file (min power 0), so the model is continuous down to 0.
+7. **Workplace demand** (10 ports, spawn_multiplier 5, June 2022 weekday, 20 seeds): 7.7 EVs/day, 119 kWh requested, stays of 7.2 h, AFAP peak 45 kW (p10/p50/p90 = 31/45/60), mean power while charging 15.4 kW. AFAP unmet 0.
+8. Desired capacity = 100% of battery by default (`ev.desired_capacity: 1`).
+
+## 2026-12-09 — Day 1: site wrapper (W1)
+
+Code: `src/v2g/energy_model.py`, `exogenous.py`, `site_env.py`; tests in `tests/`; calibration in `scripts/calibrate_capacity.py` -> `results/calibration.csv`.
+
+- **Energy model**: exact replica of `EV.step`. Max |predicted - simulated| = **0 kWh** on 3,000+ EV-steps (test requires < 0.01). One subtlety: the charger rounds an `np.float64` action, and numpy's `__round__` differs from Python's in the last bit; at efficiency-table jumps this changed the energy by about 5e-5 kWh until matched.
+- **Enforced limit**: EV power must lie in [-P - L_t + S_t, P - L_t + S_t]. Targets are clipped to each EV's physical range, then the sum is projected (proportional scaling of charging or discharging), then converted to actions and re-checked with the exact model. Worst violation over 1,152 random-policy steps (sigma in {0, 1, 2}) = **0 kW**. `pytest`: 3 passed.
+- **Config guard**: P must be >= office load peak (the first test run used P = 35 < 40 and failed, correctly).
+- **Exogenous**: office load = stylised known profile (peak 40 kW); PV 30 kWp from 2019 NL data; forecast = mean of +-7 surrounding days; realised = forecast + sigma x (actual - forecast).
+- **PV forecast error at sigma = 1**: daily energy error std 57% (p10/p90 = -64%/+57%). This is a climatological forecast, so sigma = 1 is pessimistic. A weather-based day-ahead forecast would correspond to some sigma < 1; check the literature before choosing the sigma grid labels.
+- **Calibration (AFAP through the enforced limit, 40 days, sigma = 1)**:
+
+| P (kW) | limit binds (% of EV steps) | AFAP shortfall kWh/day (unmet %) | curtailed kWh/day |
+|---|---|---|---|
+| 45 | 43.9 | 6.59 (5.03) | 134.0 |
+| 50 | 28.4 | 1.33 (0.89) | 67.0 |
+| 55 | 18.2 | 0.18 (0.11) | 34.3 |
+| 60 | 10.9 | 0.00 | 17.1 |
+| 70 | 3.6 | 0.00 | 3.2 |
+| 90 | 0.0 | 0.00 | 0.0 |
+
+  **Default set to P = 50 kW** (binds about 28% of EV steps; AFAP already misses about 1% of energy). P = 45 is the "tight" setting.
+- Not done yet: the cause of the pilot LP's 8-9 kWh shortfall (Day 2, with the clairvoyant LP).
+
+## 2026-12-10 — Day 1 review
+
+Checked: EVs act on steps arrival..departure inclusive and `steps_left` matches; no EV is still connected at the end of the day (all depart by step 71 in the sample); changing the date changes prices and EVs.
+
+Two EV2Gym price bugs found and worked around (the wrapper now loads prices itself, `exogenous.day_prices`):
+1. **Time-zone shift**: EV2Gym matches the *UTC* date/hour to the local simulation clock, so prices are shifted by 1 h (winter) or 2 h (summer). Example 2023-06-20: EV2Gym's "05:00" price, 143.3, is the local 07:00 price.
+2. **Date format**: the CSV is ISO up to 2023-10-01, then a blank row, then day-first `DD/MM/YYYY HH:MM` covering 2023-01..2025-01. EV2Gym parses month-first, so from Oct 2023 its prices are wrong on days <= 12. The two parts overlap on 6,553 hours with identical values (max diff 0.0). After the fix: coverage 2015-01-01 to 2025-01-08; the 12 gaps > 1 h are the spring DST switches (filled forward).
+
+Tests: 5 passed (added `tests/test_prices.py`). Calibration re-run: binding fractions unchanged; AFAP profit about 1.5 EUR/day lower (e.g. P = 50: -27.61 instead of -25.95).
+
+## 2026-12-10 — Day 2: clairvoyant LP (W2)
+
+Code: `src/v2g/lp.py` (day LP, HiGHS via scipy), `src/v2g/replay.py` (tracks the planned energy trajectory), `scripts/clairvoyant_check.py` -> `results/clairvoyant_check.csv`, `tests/test_bound.py`.
+
+- **Taper in the LP**: the max-charge-per-step curve g(e) is concave (max second difference about 1e-14), so it is bounded above by about 14 tangent lines plus x <= E - e. Tangents lie above g, so the LP stays a relaxation (a valid upper bound).
+- **Bound validity**: on 8 random days the LP value is >= the realised reward of AFAP and of a random policy (test passes; tolerance 0.05 EUR for EV2Gym's 0.01 kWh ceil).
+- **Replay (20 days, sigma = 1)**:
+
+| P | LP taper | LP value | LP shortfall kWh/day | replay shortfall mean / max | profit gap mean / max |
+|---|---|---|---|---|---|
+| 50 | yes | -38.91 | 0.171 | 0.170 / 3.07 | 0.92% / 1.61% |
+| 50 | no  | -32.29 | 0.111 | 4.352 / 8.06 | 6.03% / 14.74% |
+| 45 | yes | -697.47 | 6.756 | 6.746 / 46.56 | 0.97% / 1.49% |
+| 45 | no  | -693.37 | 6.720 | 11.435 / 52.09 | 6.80% / 13.34% |
+
+  No overload in any replay. LP solve time about 0.03 s.
+- **Acceptance**: profit within 2% holds (max 1.61%). The shortfall criterion as written (< 0.1 kWh/day) assumed the LP itself has zero shortfall. Here the replay reproduces the LP's own shortfall (0.170 vs 0.171), and that residual is **unavoidable even with perfect information**: on some days the site cannot serve every request at P = 50. Criterion restated: replay shortfall - LP shortfall < 0.1 kWh/day, which passes.
+- **Pilot question answered: the cause is the taper.** Without the taper constraints, the replay misses 4.35 kWh/day against the LP's 0.11. The LP schedules last-minute charging in the high-SOC region where the simulator charges more slowly. This corrects the Day 0 guess ("probably not the taper").
+- **P = 45 is too tight**: even the clairvoyant LP misses 6.76 kWh/day (max 46.6 on one day), so the lambda penalty dominates every comparison. Drop it as the "tight" setting; consider P in {50, 55} instead.
+- **Congestion prices**: the site duals reach lambda (= 100 EUR/kWh) on days with unavoidable shortfall, and 48 EUR/kWh otherwise at P = 50. A learned price will need a scale or transform (for example log or clipping) when used as an RL action.

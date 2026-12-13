@@ -1,0 +1,6 @@
+.venv/
+.matplotlib/
+ev2gym
+__pycache__/
+results/
+*.pyc
