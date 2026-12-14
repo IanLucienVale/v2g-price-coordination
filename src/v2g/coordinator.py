@@ -151,3 +151,46 @@ class ArrivalOracleMPC(PriceCoordinatedMPC):
         sol = solve_day(evs, prices, upper, lower, site.cfg.lam, taper=True, ceil=False)
         x = sol["x"]
         return {evs[i].port: x[j] / DT_H for j, (i, tt) in enumerate(sol["var"]) if tt == t and i < n_now}
+
+
+# ---------------------------------------------------------------- private-information setting
+# The coordinator sees only aggregate, operator-observable signals: no EV's energy,
+# request, departure or battery curve. It posts mu directly:
+#   mu_t = a_now (surcharge on the current step; > 0 defers, < 0 attracts charging)
+#   mu_{t+k} = kappa * k * DT_H for k >= 1 (delay premium; > 0 hurries charging)
+# u = 0 gives the best information-free fixed rule (a_now = 0, kappa = PRIV_KAPPA_INIT).
+N_FEATURES_AGG = 17
+A_NOW_MAX = 1.0
+PRIV_KAPPA_MAX = 0.5
+PRIV_KAPPA_INIT = 0.2
+
+
+def action_to_private(u: np.ndarray) -> tuple[float, float]:
+    u = np.asarray(u, dtype=float)
+    c = np.log(PRIV_KAPPA_INIT / (PRIV_KAPPA_MAX - PRIV_KAPPA_INIT))
+    return A_NOW_MAX * np.tanh(u[0]), PRIV_KAPPA_MAX * _sigmoid(u[1] + c)
+
+
+def features_agg(obs: dict, site) -> np.ndarray:
+    t, T, c = obs["t"], obs["n_steps"], site.cfg
+    P = c.P_kw
+    hour = (c.start_hour + t * DT_H) % 24
+    L = site.log
+    p = obs["prices"]
+    fut = p[t:t + 32]
+    prev = slice(max(t - 4, 0), t)
+    f = [
+        t / T, np.sin(2 * np.pi * hour / 24), np.cos(2 * np.pi * hour / 24),
+        len(obs["evs"]) / c.n_ports,                               # occupied ports (meter-visible)
+        (L["ev_power"][t - 1] / P) if t > 0 else 0.0,              # last-step site EV power
+        (L["curtailed_kwh"][prev].sum() / (P * DT_H)) if t > 0 else 0.0,  # recent curtailment
+        L["curtailed_kwh"][:t].sum() / 50.0,
+        L["shortfall"][:t].sum() / 10.0,                           # unmet energy at departures so far
+        float(len(site.departed)) / c.n_ports,
+        obs["upper_now"] / P,
+        float(np.mean(obs["upper_forecast"][t + 1:t + 17])) / P if t + 1 < T else 0.0,
+        float(np.min(obs["upper_forecast"][t + 1:t + 17])) / P if t + 1 < T else 0.0,
+        (float((L["upper"][:t] - site.exo["upper_forecast"][:t]).mean()) / P) if t > 0 else 0.0,
+        p[t] * 10, float(fut.mean()) * 10, (p[t] - float(fut.mean())) * 10, float(fut.std()) * 10,
+    ]
+    return np.nan_to_num(np.asarray(f, dtype=np.float64), nan=0.0, posinf=10.0, neginf=-10.0)

@@ -187,3 +187,19 @@ class LearnedDualPrice(DualMPCPrice):
         prem = np.where(k >= 1, kappa * k * DT_H, 0.0)
         sol = solve_day(evs, site.prices + prem, upper, lower, site.cfg.lam, taper=True, ceil=False)
         return self._post(prem + beta * (sol["mu_up"] - sol["mu_low"]))
+
+
+class PrivatePrice:
+    """Private-information price: (a_now, kappa) from a callback on aggregate features.
+    mu_t = a_now, mu_{t+k} = kappa * k * DT_H; capped at CAP."""
+    def __init__(self, control_fn, cap=CAP):
+        self.control_fn, self.cap = control_fn, cap
+        self.last = (0.0, 0.0)
+
+    def __call__(self, obs, site):
+        a_now, kappa = self.control_fn(obs, site)
+        self.last = (a_now, kappa)
+        k = np.arange(len(site.prices)) - obs["t"]
+        mu = np.where(k >= 1, kappa * k * DT_H, 0.0)
+        mu = np.where(k == 0, a_now, mu)
+        return np.clip(mu, -self.cap, self.cap)

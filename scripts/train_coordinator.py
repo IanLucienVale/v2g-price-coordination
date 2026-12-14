@@ -31,10 +31,11 @@ def episode(args):
     """Run one day with the given policy weights. Returns (trajectory, summary)."""
     from v2g.ppo import PPO, PPOConfig
     from v2g.coordinator import PriceCoordinatedMPC, features, action_to_price, action_to_decentral, N_FEATURES, ACT_DIM
-    from v2g.decentral import DecentralPolicy, LearnedDualPrice
+    from v2g.coordinator import features_agg, action_to_private, N_FEATURES_AGG
+    from v2g.decentral import DecentralPolicy, LearnedDualPrice, PrivatePrice
     state, (date, seed), deterministic, ppo_seed, arch = args
     if "agent" not in _W:
-        _W["agent"] = PPO(N_FEATURES, ACT_DIM, PPOConfig(), seed=0)
+        _W["agent"] = PPO(N_FEATURES_AGG if arch == "private" else N_FEATURES, ACT_DIM, PPOConfig(), seed=0)
     agent = _W["agent"]
     agent.load_state_dict(state)
     import zlib
@@ -45,17 +46,20 @@ def episode(args):
     prem = []
 
     def premium(obs, site_):
-        f = features(obs, site_)
+        f = features_agg(obs, site_) if arch == "private" else features(obs, site_)
         u, lp, v = agent.act(f, deterministic=deterministic)
         tr["obs"].append(f); tr["u"].append(u); tr["logp"].append(lp); tr["val"].append(v); tr["rew"].append(0.0)
-        a0, a1 = action_to_price(u) if arch == "central" else action_to_decentral(u)
+        a0, a1 = {"central": action_to_price, "decentral": action_to_decentral,
+                  "private": action_to_private}[arch](u)
         prem.append((obs["t"], a0, a1))
         return a0, a1
 
     if arch == "central":   # actions (mu0, kappa) on top of the centralised MPC
         pol = PriceCoordinatedMPC(premium_fn=premium)
-    else:                   # actions (kappa, beta) shaping the posted price; EVs respond individually
+    elif arch == "decentral":  # actions (kappa, beta) shaping the dual price; EVs respond individually
         pol = DecentralPolicy(LearnedDualPrice(premium), "rl_decentral")
+    else:                   # private information: actions (a_now, kappa) posted directly
+        pol = DecentralPolicy(PrivatePrice(premium), "rl_private")
     obs = site.reset(date, seed)
     pol.reset(site)
     pre = 0.0  # reward before the first decision
@@ -101,17 +105,17 @@ def main():
     ap.add_argument("--P", type=float, default=50.0)
     ap.add_argument("--limit-days", type=int, default=0)
     ap.add_argument("--init-log-std", type=float, default=-1.0)
-    ap.add_argument("--arch", choices=["central", "decentral"], default="central")
+    ap.add_argument("--arch", choices=["central", "decentral", "private"], default="central")
     args = ap.parse_args()
     from v2g.ppo import PPO, PPOConfig
-    from v2g.coordinator import N_FEATURES, ACT_DIM
-    out = f"results/rl/{'' if args.arch == 'central' else 'decentral_'}sigma{args.sigma:g}_seed{args.seed}"
+    from v2g.coordinator import N_FEATURES, N_FEATURES_AGG, ACT_DIM
+    out = f"results/rl/{'' if args.arch == 'central' else args.arch + '_'}sigma{args.sigma:g}_seed{args.seed}"
     os.makedirs(out, exist_ok=True)
     cfg = PPOConfig(gamma=0.99, lam=0.95, lr=3e-4, epochs=10, minibatch=128, ent_coef=0.0,
                     init_log_std=-0.5 if args.arch == "central" else args.init_log_std)
     json.dump(dict(vars(args), ppo={k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(cfg).items()}),
               open(f"{out}/config.json", "w"), indent=1)
-    agent = PPO(N_FEATURES, ACT_DIM, cfg, seed=args.seed)
+    agent = PPO(N_FEATURES_AGG if args.arch == "private" else N_FEATURES, ACT_DIM, cfg, seed=args.seed)
     train_pool, val, test = split_days()
     if args.limit_days:  # smoke tests only
         val, test = val[:args.limit_days], test[:args.limit_days]
