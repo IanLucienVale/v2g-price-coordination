@@ -223,3 +223,9 @@ Test (150 held-out 2023 days, gap to clairvoyant bound, EUR/day):
 
 Paired RL − delay: +38.5 [11.1, 73.5]; 11 wins / 121 ties / 18 small losses (sum −117); gain concentrated on a few crunch days (excl. top 3: +14.1). RL − capped duals: −26.3 [−60.0, 1.0].
 Reading: with aggregate signals only, learning recovers ~59% of the gap between the best info-free rule and full-information duals. Single seed; training unstable after iter 80. Next: seeds 1–2, and a tuned constant (a_now, κ) baseline to check the learned policy is more than a constant discount.
+
+## 2026-12-13 — Is the private-info RL policy just a constant? No.
+
+Constant (a_now, κ) grid on 48 val days (scripts/private_constant.py): flat at −113.1 to −113.3 for every a_now ≤ 0 and κ ∈ {0.2, 0.3}; (0, 0.1) worse at −118.5. Test: constant (−0.3, 0.2) = (0, 0.2) = −136.87, identical to the delay rule.
+→ A constant current-step *discount* is a no-op: under κ=0.2 EVs already charge as early as they can. RL's mean a_now ≈ −0.3 sits in this flat region; its +38.5 EUR/day comes from *state-dependent* deviations: on the big-win crunch days (2023-01-27, 01-17, 01-06, 12-05, 11-21, 11-24: +541…+1535 each) the policy raises a_now toward 0 at times (daily mean −0.02 to −0.26) and lowers κ to 0.175–0.19, i.e. it slows the early rush and lets EVs spread out when aggregate signals show congestion.
+Seeds 1–2 running; seed 1 val unstable (−113 → −92.6 at iter 10 → −217 at iter 30).
