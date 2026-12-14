@@ -76,7 +76,10 @@ def ev_response(ev: EVParams, prices: np.ndarray, lam: float, t: int, delta: flo
         rows.append(r); cols.append(j); vals.append(-v)
     rhs.append(ev.e0 - ev.desired); r += 1
     A = coo_matrix((vals, (rows, cols)), shape=(r, n)).tocsr()
-    res = linprog(cost, A_ub=A, b_ub=np.array(rhs), bounds=list(zip(np.zeros(n), ub)), method="highs")
+    for method in ("highs", "highs-ipm", "highs-ds"):
+        res = linprog(cost, A_ub=A, b_ub=np.array(rhs), bounds=list(zip(np.zeros(n), ub)), method=method)
+        if res.status == 0:
+            break
     if res.status != 0:
         raise RuntimeError(f"EV LP failed: {res.message}")
     x_t = float(res.x[:K].sum() - res.x[nc:nc + K].sum())

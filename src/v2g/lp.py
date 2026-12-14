@@ -144,7 +144,10 @@ def solve_day(evs: list[EVParams], prices: np.ndarray, upper: np.ndarray, lower:
             add([(j, -v) for j, v in ent], -lower[t] * DT_H)
 
     A = coo_matrix((vals, (rows, cols)), shape=(r, n)).tocsr()
-    res = linprog(cost, A_ub=A, b_ub=np.array(rhs), bounds=list(zip(lb, ub)), method="highs")
+    for method in ("highs", "highs-ipm", "highs-ds"):  # rare HiGHS "Not Set" failures: retry another algorithm
+        res = linprog(cost, A_ub=A, b_ub=np.array(rhs), bounds=list(zip(lb, ub)), method=method)
+        if res.status == 0:
+            break
     if res.status != 0:
         raise RuntimeError(f"LP failed: {res.message}")
     x = res.x
