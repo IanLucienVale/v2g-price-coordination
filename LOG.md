@@ -202,3 +202,24 @@ Six settings x (48 validation + 150 test days); 0 policy-days above the bound; 0
 - **RL attempt 2** (bounded actions, init (0.1, 0.999)): validation flat at -46.3 to -46.9 for 40 iterations, then a crash at iteration 45 on a rare HiGHS failure ("Not Set"). Fixed: retry with highs-ipm / highs-ds (lp.py, decentral.py); tests pass.
 - **beta knife-edge** (48 validation days, kappa = 0.1, cap 5): beta = 1.0: -38.55 (identical to the capped dual rule); **beta = 0.999: -46.39**; beta = 0.99: -50.37. 8 days differ by > 1 EUR between 1 and 0.999, by up to 112 EUR (2022-01-06: -66 -> -178). Only the exact LP duals align individual optima with the central plan; any rescaling breaks that discontinuously (the responses sit at the breakpoints of the piecewise-linear wear cost). **So beta is useless as a learned action, and the outcome is a non-smooth function of the posted price around the duals**, which is hostile to policy-gradient learning.
 - **Observation for the framing:** the dual-price rule uses every EV's private data (energy, departure, request, battery curve) to solve the central LP. It is a full-information mechanism; with private information it is not available. The delay-premium rule (gap 106.9) needs no EV data.
+
+## 2026-12-13 — Private-information pricing (aggregate signals only), RL seed 0
+
+Setup: decentralized EVs (convex wear, δ=0.05), coordinator sees only aggregate signals (17 features: occupancy, last EV power, recent/cumulative curtailment, shortfall, departures, forecast PV headroom, past forecast error, prices). Action = (a_now ∈ [−1,1] current-step surcharge, κ ∈ (0,0.5) delay premium), cap 5 EUR/kWh. PPO from scratch, init at delay rule κ=0.2, log_std −0.7, 120 iters × 32 eps, σ=1.
+
+- Feedback baseline a_now = g·(recent curtailment frac): catastrophic (test gap 2,452/day, g=0.5). Raising the *current* price pushes EVs into a later herd.
+- RL val reward: −113 (iter 0) → best −89.4 (iter 80) → drifted back to −113 by iter 120 (unstable; best.pt = iter 80).
+- Learned policy: a_now ≈ −0.3 (a *discount* now, the opposite of the feedback rule), κ ≈ 0.20 unchanged.
+
+Test (150 held-out 2023 days, gap to clairvoyant bound, EUR/day):
+
+| policy | gap |
+|---|---|
+| selfish | 894.8 |
+| feedback g=0.5 | 2451.5 |
+| delay κ=0.2 (best info-free) | 106.9 |
+| **RL, aggregate info (seed 0)** | **68.4** |
+| capped duals κ=0.1 (full info) | 42.1 |
+
+Paired RL − delay: +38.5 [11.1, 73.5]; 11 wins / 121 ties / 18 small losses (sum −117); gain concentrated on a few crunch days (excl. top 3: +14.1). RL − capped duals: −26.3 [−60.0, 1.0].
+Reading: with aggregate signals only, learning recovers ~59% of the gap between the best info-free rule and full-information duals. Single seed; training unstable after iter 80. Next: seeds 1–2, and a tuned constant (a_now, κ) baseline to check the learned policy is more than a constant discount.
