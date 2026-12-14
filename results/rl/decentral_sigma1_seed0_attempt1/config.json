@@ -1,0 +1,30 @@
+{
+ "sigma": 1.0,
+ "seed": 0,
+ "iters": 250,
+ "eps_per_iter": 32,
+ "workers": 4,
+ "val_every": 10,
+ "P": 50.0,
+ "limit_days": 0,
+ "arch": "decentral",
+ "ppo": {
+  "gamma": 0.99,
+  "lam": 0.95,
+  "clip": 0.2,
+  "lr": 0.0003,
+  "epochs": 10,
+  "minibatch": 128,
+  "vf_coef": 0.5,
+  "ent_coef": 0.0,
+  "max_grad_norm": 0.5,
+  "hidden": [
+   64,
+   64
+  ],
+  "init_log_std": -0.5,
+  "norm_obs": true,
+  "scale_reward": true,
+  "obs_clip": 10.0
+ }
+}

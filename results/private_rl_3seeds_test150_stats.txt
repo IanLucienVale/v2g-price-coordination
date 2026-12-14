@@ -1,0 +1,5 @@
+sigma=1, 150 test days; delay gap 106.9, capped duals gap 42.1
+seed 0: gap 68.4  vs delay +38.5 [10.7,73.4]  recovers 59%  wins 11 losses 18
+seed 1: gap 79.4  vs delay +27.5 [9.2,50.2]  recovers 42%  wins 15 losses 11
+seed 2: gap 88.5  vs delay +18.3 [4.0,37.1]  recovers 28%  wins 7 losses 3
+3-seed mean policy reward: vs delay +28.1 [8.6,52.8], gap 78.8

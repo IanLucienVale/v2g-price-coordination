@@ -1,6 +1,10 @@
 .venv/
 .matplotlib/
+.pytest_cache/
 ev2gym
 __pycache__/
-results/
 *.pyc
+.DS_Store
+# simulator scratch output
+results/_env/
+results/probe/

@@ -160,7 +160,7 @@ Six settings x (48 validation + 150 test days); 0 policy-days above the bound; 0
 - With arrivals known, the premium costs about 3 EUR/day (sigma0 oracle 2.77 -> 6.00): it is an insurance cost.
 - **Conclusion:** with a centralised MPC that knows the site limit, one scalar premium leaves at most about 3 EUR/day for any smarter price. RL cannot show a meaningful gain in this architecture. The headroom for learned prices must come from an architecture where the price itself has to do the coordinating (decentralised EV response without the site rows), not from harder exogenous conditions.
 
-## Pivot: decentralised price coordination (user approved "1+3 -> 按你的建议")
+## 2026-12-13 — Pivot: decentralised price coordination
 
 **Setting:** each connected EV re-optimises only its own charging against p_t + mu_t (mu = coordinator surcharge, not a cash flow) with its own departure penalty; it knows nothing of the site limit. The site curtails excess proportionally. `src/v2g/decentral.py`.
 

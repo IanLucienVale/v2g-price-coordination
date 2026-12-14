@@ -1,0 +1,8 @@
+iter   0  mean return  -1084.6  (1s)
+iter  25  mean return   -226.5  (15s)
+iter  50  mean return   -173.5  (28s)
+iter  75  mean return   -196.3  (43s)
+iter 100  mean return   -154.6  (58s)
+iter 125  mean return   -132.4  (72s)
+iter 149  mean return   -170.1  (87s)
+{"seed": 2, "final_mean_return": -174.8319895497329, "passed": true}

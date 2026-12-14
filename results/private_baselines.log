@@ -1,0 +1,2 @@
+validation feedback gains: {0.5: -2685.7, 1.0: -5330.2, 2.0: -6435.3, 5.0: -6804.7} -> g* = 0.5
+test mean reward feedback g*=0.5: -2481.49

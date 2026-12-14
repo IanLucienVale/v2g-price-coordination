@@ -1,0 +1,55 @@
+[val] iter   0 reward    -46.29 sf 0.17 a0 0.101 a1 0.999  (82s)
+iter   0 train reward    -88.58 kl 0.0094 log_std -1.00  (144s)
+iter   5 train reward   -116.05 kl -0.0001 log_std -1.00  (424s)
+[val] iter  10 reward    -46.91 sf 0.18 a0 0.099 a1 0.999  (703s)
+iter  10 train reward   -139.55 kl 0.0044 log_std -1.00  (755s)
+iter  15 train reward    -33.19 kl 0.0103 log_std -1.03  (1027s)
+[val] iter  20 reward    -46.49 sf 0.17 a0 0.101 a1 0.999  (1291s)
+iter  20 train reward   -133.01 kl 0.0036 log_std -1.03  (1352s)
+iter  25 train reward   -106.75 kl 0.0068 log_std -1.03  (1605s)
+[val] iter  30 reward    -46.62 sf 0.17 a0 0.102 a1 0.999  (1870s)
+iter  30 train reward    -75.09 kl 0.0071 log_std -1.02  (1930s)
+iter  35 train reward   -125.09 kl 0.0012 log_std -1.01  (2169s)
+[val] iter  40 reward    -46.94 sf 0.18 a0 0.103 a1 0.999  (2444s)
+iter  40 train reward   -178.31 kl 0.0029 log_std -1.00  (2490s)
+iter  45 train reward   -148.96 kl 0.0112 log_std -1.01  (2770s)
+multiprocessing.pool.RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "./.venv/lib/python3.11/multiprocessing/pool.py", line 125, in worker
+    result = (True, func(*args, **kwds))
+                    ^^^^^^^^^^^^^^^^^^^
+  File "./.venv/lib/python3.11/multiprocessing/pool.py", line 48, in mapstar
+    return list(map(*args))
+           ^^^^^^^^^^^^^^^^
+  File "./scripts/train_coordinator.py", line 63, in episode
+    obs, info = site.step(pol(obs, site))
+                          ^^^^^^^^^^^^^^
+  File "./scripts/../src/v2g/decentral.py", line 101, in __call__
+    mu = np.asarray(self.price_fn(obs, site), dtype=float)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "./scripts/../src/v2g/decentral.py", line 185, in __call__
+    sol = solve_day(evs, site.prices + prem, upper, lower, site.cfg.lam, taper=True, ceil=False)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "./scripts/../src/v2g/lp.py", line 149, in solve_day
+    raise RuntimeError(f"LP failed: {res.message}")
+RuntimeError: LP failed: (HiGHS Status 0: Not Set)
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "./scripts/train_coordinator.py", line 166, in <module>
+    main()
+  File "./scripts/train_coordinator.py", line 144, in main
+    res = run(days, False)
+          ^^^^^^^^^^^^^^^^
+  File "./scripts/train_coordinator.py", line 124, in run
+    return pool.map(episode, [(st, dd, det, args.seed, args.arch) for dd in days])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "./.venv/lib/python3.11/multiprocessing/pool.py", line 367, in map
+    return self._map_async(func, iterable, mapstar, chunksize).get()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "./.venv/lib/python3.11/multiprocessing/pool.py", line 774, in get
+    raise self._value
+RuntimeError: LP failed: (HiGHS Status 0: Not Set)

@@ -1,0 +1,16 @@
+150 held-out 2023 weekdays per sigma; gap = bound - reward (EUR/day); paired bootstrap 95% CI
+sigma= 0.0 afap-robust:    -3.5 [  -58.5,   51.0]  robust better on  89% of days
+sigma= 0.0 mpc -robust:   207.2 [  115.5,  312.0]  robust better on  43% of days
+           shortfall kWh/day: afap 0.71 mpc 2.86 robust 0.77 | profit: afap -11.13 mpc -7.53 robust -8.72 | days with any shortfall>0.05: afap 20 mpc 42 robust 12
+sigma=0.25 afap-robust:     2.7 [  -44.9,   52.3]  robust better on  91% of days
+sigma=0.25 mpc -robust:   213.1 [  112.0,  336.5]  robust better on  41% of days
+           shortfall kWh/day: afap 0.76 mpc 2.90 robust 0.75 | profit: afap -11.12 mpc -7.54 robust -8.74 | days with any shortfall>0.05: afap 19 mpc 46 robust 14
+sigma= 0.5 afap-robust:    21.6 [  -16.7,   66.6]  robust better on  89% of days
+sigma= 0.5 mpc -robust:   274.0 [  148.5,  418.3]  robust better on  44% of days
+           shortfall kWh/day: afap 0.84 mpc 3.40 robust 0.65 | profit: afap -11.12 mpc -7.52 robust -8.55 | days with any shortfall>0.05: afap 19 mpc 49 robust 19
+sigma= 1.0 afap-robust:    60.2 [   18.2,  111.4]  robust better on  91% of days
+sigma= 1.0 mpc -robust:   490.5 [  304.4,  705.8]  robust better on  44% of days
+           shortfall kWh/day: afap 1.26 mpc 5.60 robust 0.67 | profit: afap -11.07 mpc -7.38 robust -9.73 | days with any shortfall>0.05: afap 19 mpc 58 robust 16
+sigma= 1.5 afap-robust:    69.1 [   19.3,  128.5]  robust better on  90% of days
+sigma= 1.5 mpc -robust:   721.7 [  482.3,  985.0]  robust better on  45% of days
+           shortfall kWh/day: afap 1.74 mpc 8.30 robust 1.06 | profit: afap -11.01 mpc -7.20 robust -9.77 | days with any shortfall>0.05: afap 30 mpc 60 robust 20

@@ -1,0 +1,8 @@
+test days: 150 | bound -30.01 | centralised constant premium (kappa 0.05) gap 7.69
+clairdual kappa*=0     gap    324.10  median    2.48  curtailed  15.06 kWh/day
+delay     kappa*=0.2   gap    106.86  median    4.27  curtailed  74.23 kWh/day
+          per-day best kappa gap     97.68  headroom 9.18 [3.46, 16.17]
+dual      kappa*=0.1   gap    124.43  median    3.67  curtailed  12.15 kWh/day
+          per-day best kappa gap    122.08  headroom 2.35 [1.95, 2.80]
+selfish   kappa*=0     gap    894.77  median   32.17  curtailed  88.85 kWh/day
+max overload 0.0

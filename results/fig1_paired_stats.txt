@@ -1,0 +1,28 @@
+Paired differences in gap (EUR/day), held-out days; positive = robust MPC better
+sigma= 0.0: mpc  - robust =    63.2  CI [   0.5,  162.1]  P(boot<=0)=0.019 | robust better on  30% of days
+sigma= 0.0: afap - robust =    68.3  CI [   2.7,  154.9]  P(boot<=0)=0.000 | robust better on  97% of days
+sigma=0.25: mpc  - robust =    88.5  CI [   2.7,  213.8]  P(boot<=0)=0.005 | robust better on  30% of days
+sigma=0.25: afap - robust =    66.5  CI [   2.4,  161.7]  P(boot<=0)=0.000 | robust better on  97% of days
+sigma= 0.5: mpc  - robust =   149.4  CI [  24.0,  332.9]  P(boot<=0)=0.004 | robust better on  27% of days
+sigma= 0.5: afap - robust =    80.8  CI [   2.5,  205.4]  P(boot<=0)=0.000 | robust better on  97% of days
+sigma= 1.0: mpc  - robust =   250.1  CI [  27.6,  526.0]  P(boot<=0)=0.004 | robust better on  23% of days
+sigma= 1.0: afap - robust =    89.4  CI [   0.5,  216.4]  P(boot<=0)=0.018 | robust better on  93% of days
+sigma= 1.5: mpc  - robust =   370.1  CI [  67.4,  758.0]  P(boot<=0)=0.004 | robust better on  30% of days
+sigma= 1.5: afap - robust =   128.6  CI [   4.2,  276.7]  P(boot<=0)=0.006 | robust better on  93% of days
+
+Share of the mean gap from the worst 3 of 30 days:
+  sigma= 0.0 afap          : worst-3 share   96% | days with shortfall>0.05 kWh: 4/30
+  sigma= 0.0 mpc           : worst-3 share   98% | days with shortfall>0.05 kWh: 5/30
+  sigma= 0.0 rmpc_r0.5_m5  : worst-3 share   94% | days with shortfall>0.05 kWh: 2/30
+  sigma=0.25 afap          : worst-3 share   96% | days with shortfall>0.05 kWh: 3/30
+  sigma=0.25 mpc           : worst-3 share   97% | days with shortfall>0.05 kWh: 5/30
+  sigma=0.25 rmpc_r0.5_m5  : worst-3 share   95% | days with shortfall>0.05 kWh: 2/30
+  sigma= 0.5 afap          : worst-3 share   97% | days with shortfall>0.05 kWh: 2/30
+  sigma= 0.5 mpc           : worst-3 share   83% | days with shortfall>0.05 kWh: 5/30
+  sigma= 0.5 rmpc_r0_m10   : worst-3 share   95% | days with shortfall>0.05 kWh: 2/30
+  sigma= 1.0 afap          : worst-3 share   97% | days with shortfall>0.05 kWh: 4/30
+  sigma= 1.0 mpc           : worst-3 share   80% | days with shortfall>0.05 kWh: 6/30
+  sigma= 1.0 rmpc_r0.5_m10 : worst-3 share   94% | days with shortfall>0.05 kWh: 3/30
+  sigma= 1.5 afap          : worst-3 share   95% | days with shortfall>0.05 kWh: 5/30
+  sigma= 1.5 mpc           : worst-3 share   79% | days with shortfall>0.05 kWh: 6/30
+  sigma= 1.5 rmpc_r0.5_m10 : worst-3 share   91% | days with shortfall>0.05 kWh: 3/30

@@ -1,0 +1,15 @@
+0 done, 198 to run
+  20/198  146s
+  40/198  313s
+  60/198  492s
+  80/198  693s
+  100/198  866s
+  120/198  1060s
+  140/198  1228s
+  160/198  1415s
+  180/198  1636s
+  198/198  1808s
+test days: 150 | bound -30.01 | centralised constant premium (kappa 0.05) gap 7.69
+dualcap   kappa*=0.1   gap     42.10  median    3.67  curtailed  15.13 kWh/day
+          per-day best kappa gap     38.77  headroom 3.33 [2.39, 4.54]
+max overload 0.0
