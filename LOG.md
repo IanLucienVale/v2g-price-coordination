@@ -229,3 +229,14 @@ Reading: with aggregate signals only, learning recovers ~59% of the gap between 
 Constant (a_now, κ) grid on 48 val days (scripts/private_constant.py): flat at −113.1 to −113.3 for every a_now ≤ 0 and κ ∈ {0.2, 0.3}; (0, 0.1) worse at −118.5. Test: constant (−0.3, 0.2) = (0, 0.2) = −136.87, identical to the delay rule.
 → A constant current-step *discount* is a no-op: under κ=0.2 EVs already charge as early as they can. RL's mean a_now ≈ −0.3 sits in this flat region; its +38.5 EUR/day comes from *state-dependent* deviations: on the big-win crunch days (2023-01-27, 01-17, 01-06, 12-05, 11-21, 11-24: +541…+1535 each) the policy raises a_now toward 0 at times (daily mean −0.02 to −0.26) and lowers κ to 0.175–0.19, i.e. it slows the early rush and lets EVs spread out when aggregate signals show congestion.
 Seeds 1–2 running; seed 1 val unstable (−113 → −92.6 at iter 10 → −217 at iter 30).
+
+## 2026-12-14 — Private-info RL, 3 seeds (test 150, σ=1)
+
+| seed | best val iter | gap | vs delay κ=0.2 (95% CI) | share of delay→full-info gap recovered | wins/losses (>0.5 EUR) |
+|---|---|---|---|---|---|
+| 0 | 80 | 68.4 | +38.5 [10.7, 73.4] | 59% | 11/18 |
+| 1 | 10 | 79.4 | +27.5 [9.2, 50.2] | 42% | 15/11 |
+| 2 | 30 | 88.5 | +18.3 [4.0, 37.1] | 28% | 7/3 |
+| mean | | 78.8 | +28.1 [8.6, 52.8] | 43% | |
+
+All three seeds significantly beat the best information-free rule (no constant (a_now, κ) does better than the delay rule). But training is unstable in every seed: val reward collapses late (seed 1 to −217, seed 2 to −255 at iter 120); results rely on val-based early stopping. Next: stabilise PPO (lower lr, larger batch, KL early stop) before claiming more.
