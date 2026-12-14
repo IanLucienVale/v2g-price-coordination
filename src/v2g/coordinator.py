@@ -37,7 +37,7 @@ def action_to_price(u: np.ndarray) -> tuple[float, float]:
 # best fixed rule (KAPPA_D_INIT, beta about 0.98). The posted price is also capped (decentral.CAP).
 KAPPA_D_MAX = 0.3
 KAPPA_D_INIT = 0.1
-BETA_SHIFT = 4.0
+BETA_SHIFT = 7.0
 
 
 def _sigmoid(x):
