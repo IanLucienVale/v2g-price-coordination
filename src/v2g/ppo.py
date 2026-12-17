@@ -76,6 +76,7 @@ class PPOConfig:
     norm_obs: bool = True
     scale_reward: bool = True
     obs_clip: float = 10.0
+    target_kl: float | None = None   # stop the epoch loop once the epoch-mean approx KL exceeds 1.5 x target
 
 
 class PPO:
@@ -148,6 +149,7 @@ class PPO:
         n = len(O)
         stats = dict(pi_loss=0.0, v_loss=0.0, entropy=0.0, approx_kl=0.0, clipfrac=0.0, k=0)
         for _ in range(c.epochs):
+            ep_kl, ep_k = 0.0, 0
             perm = torch.randperm(n)
             for s in range(0, n, c.minibatch):
                 idx = perm[s:s + c.minibatch]
@@ -169,8 +171,14 @@ class PPO:
                     stats["pi_loss"] += pi_loss.item(); stats["v_loss"] += v_loss.item()
                     stats["entropy"] += ent.item(); stats["approx_kl"] += (LP[idx] - lp).mean().item()
                     stats["clipfrac"] += ((ratio - 1).abs() > c.clip).float().mean().item(); stats["k"] += 1
+                    ep_kl += (LP[idx] - lp).mean().item(); ep_k += 1
+            stats["epochs_run"] = stats.get("epochs_run", 0) + 1
+            if c.target_kl is not None and ep_k and ep_kl / ep_k > 1.5 * c.target_kl:
+                break
         k = max(stats.pop("k"), 1)
+        epochs_run = stats.pop("epochs_run", 0)
         out = {key: v / k for key, v in stats.items()}
+        out["epochs_run"] = epochs_run
         out["log_std"] = self.net.log_std.detach().mean().item()
         return out
 

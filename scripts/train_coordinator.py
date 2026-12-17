@@ -105,13 +105,18 @@ def main():
     ap.add_argument("--P", type=float, default=50.0)
     ap.add_argument("--limit-days", type=int, default=0)
     ap.add_argument("--init-log-std", type=float, default=-1.0)
+    ap.add_argument("--lr", type=float, default=3e-4)
+    ap.add_argument("--epochs", type=int, default=10)
+    ap.add_argument("--target-kl", type=float, default=None)
+    ap.add_argument("--tag", default="", help="suffix for the output directory")
     ap.add_argument("--arch", choices=["central", "decentral", "private"], default="central")
     args = ap.parse_args()
     from v2g.ppo import PPO, PPOConfig
     from v2g.coordinator import N_FEATURES, N_FEATURES_AGG, ACT_DIM
-    out = f"results/rl/{'' if args.arch == 'central' else args.arch + '_'}sigma{args.sigma:g}_seed{args.seed}"
+    out = f"results/rl/{'' if args.arch == 'central' else args.arch + '_'}sigma{args.sigma:g}_seed{args.seed}{('_' + args.tag) if args.tag else ''}"
     os.makedirs(out, exist_ok=True)
-    cfg = PPOConfig(gamma=0.99, lam=0.95, lr=3e-4, epochs=10, minibatch=128, ent_coef=0.0,
+    cfg = PPOConfig(gamma=0.99, lam=0.95, lr=args.lr, epochs=args.epochs, minibatch=128, ent_coef=0.0,
+                    target_kl=args.target_kl,
                     init_log_std=-0.5 if args.arch == "central" else args.init_log_std)
     json.dump(dict(vars(args), ppo={k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(cfg).items()}),
               open(f"{out}/config.json", "w"), indent=1)

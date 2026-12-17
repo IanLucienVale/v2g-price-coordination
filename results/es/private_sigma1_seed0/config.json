@@ -1,0 +1,11 @@
+{
+ "sigma": 1.0,
+ "P": 50.0,
+ "seed": 0,
+ "gens": 30,
+ "popsize": 12,
+ "days_per_gen": 16,
+ "sigma0": 0.3,
+ "val_every": 5,
+ "workers": 4
+}
