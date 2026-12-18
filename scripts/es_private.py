@@ -54,8 +54,9 @@ def main():
     ap.add_argument("--sigma0", type=float, default=0.3, help="initial CMA step size")
     ap.add_argument("--val-every", type=int, default=5)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--tag", default="")
     args = ap.parse_args()
-    out = f"results/es/private_sigma{args.sigma:g}_seed{args.seed}"
+    out = f"results/es/private_sigma{args.sigma:g}_seed{args.seed}{('_' + args.tag) if args.tag else ''}"
     os.makedirs(out, exist_ok=True)
     json.dump(vars(args), open(f"{out}/config.json", "w"), indent=1)
     train_pool, val, test = split_days()

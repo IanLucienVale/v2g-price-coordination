@@ -240,3 +240,15 @@ Seeds 1–2 running; seed 1 val unstable (−113 → −92.6 at iter 10 → −2
 | mean | | 78.8 | +28.1 [8.6, 52.8] | 43% | |
 
 All three seeds significantly beat the best information-free rule (no constant (a_now, κ) does better than the delay rule). But training is unstable in every seed: val reward collapses late (seed 1 to −217, seed 2 to −255 at iter 120); results rely on val-based early stopping. Next: stabilise PPO (lower lr, larger batch, KL early stop) before claiming more.
+
+## 2026-12-18 — Is RL needed? (CMA-ES linear rule) and the late-training decay explained
+
+**CMA-ES linear rule** (`scripts/es_private.py`; u = W f + b on the 17 aggregate features, theta = 0 is the delay rule; pop 12, 16 common days per generation, sigma0 = 0.3, 30 generations): val −113.1 → best −97.1 (gen 15), then −133 / −115. Test: gap 106.2, vs delay +0.7 [−36.1, 40.1]. **No gain.** Candidate medians were around −2,700/day: with sigma0 = 0.3 most perturbations post wild current-step prices and EVs herd. Rerun queued with sigma0 = 0.05 and 24 days per generation before concluding anything.
+
+**Stable PPO** (lr 1e-4, 48 eps/iter, 5 epochs, target KL 0.01, init log_std −0.7):
+- Seed 0: val −113 → **−56.5 at iter 20** (best of any run), then a smooth decline to −117 by iter 120.
+  Test (iter-20 checkpoint): gap **53.6**, vs delay **+53.2 [16.3, 97.6]**.
+- Seed 1: val about −86 to −92 throughout (still running).
+
+**Why it decays.** Training (stochastic-policy) reward improves monotonically over the run: −1,468 → −941 → −346 → −182 → −199 → −156 (20-iteration blocks). The deterministic validation reward falls over the same iterations. Exploration noise on a_now is drawn independently every step and is very costly: random current-step surcharges make EVs herd. PPO therefore learns to push mean a_now deep into the flat negative region, where noise is harmless (val a0: −0.07 → −0.36). That drift gives up the state-dependent behaviour the deterministic policy needs. The objective being optimized (stochastic) is not the one being evaluated (deterministic). Lower lr and KL early stopping slow the drift but cannot remove it.
+Fix queued: exploration std about 4x smaller (init log_std −1.6). Other options: time-correlated noise; anneal std.
